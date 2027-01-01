@@ -1,14 +1,30 @@
 'use strict';
-const {execFileSync}=require('node:child_process');
-const path=require('node:path');
-const binary=path.resolve(__dirname,'..','particles');
-for(const count of [256,512,1024,2048]){
-  const runs=[];let last;
-  for(let i=0;i<5;i++){
-    last=JSON.parse(execFileSync(binary,[String(count),'600','77','0.65','bench'],{encoding:'utf8',timeout:15000}));
-    if(!last.valid)throw Error('Invalid simulation');
-    runs.push(last.compute_ns/1e6);
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+const path = require('node:path');
+const binary = path.resolve(__dirname, '..', 'particles');
+const ticks = 600, seed = 77, strength = 0.65;
+const median = values => [...values].sort((a,b) => a-b)[2];
+
+for (const count of [256, 512, 1024, 2048, 4096]) {
+  const run = (...args) => JSON.parse(execFileSync(binary,
+    [count, ticks, seed, strength, ...args].map(String),
+    {encoding:'utf8', timeout:60000}));
+  const equal = run('verify').equal;
+  assert.equal(equal, true, 'State mismatch at N=' + count);
+  const runs = {pairs:[], grid:[]};
+  let collisions;
+  for (let i=0; i<5; i++) {
+    for (const solver of (i%2 ? ['grid','pairs'] : ['pairs','grid'])) {
+      const result = run('bench', solver);
+      assert.equal(result.valid, true);
+      collisions ??= result.collisions;
+      assert.equal(result.collisions, collisions);
+      assert(result.compute_ns > 0);
+      runs[solver].push(result.compute_ns / 1e6);
+    }
   }
-  runs.sort((a,b)=>a-b);
-  console.log(JSON.stringify({count,ticks:600,median_ms:runs[2],runs_ms:runs,collisions:last.collisions,valid:last.valid}));
+  const pairs_ms = median(runs.pairs), grid_ms = median(runs.grid);
+  console.log(JSON.stringify({count, ticks, seed, strength, equal, collisions,
+    pairs_ms, grid_ms, speedup:pairs_ms/grid_ms, runs_ms:runs}));
 }
