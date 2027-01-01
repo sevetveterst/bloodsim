@@ -1,0 +1,5 @@
+Package {
+    name: "t66"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["t66_walk"] }
+}
