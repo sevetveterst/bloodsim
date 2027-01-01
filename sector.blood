@@ -1,0 +1,180 @@
+namespace particles
+
+// Bilinear mass deposition and force interpolation on a 24 x 24 mesh.
+const SIDE: u64 = 24
+const NODES: u64 = 576
+const SPACE: f64 = 24.0
+
+@derive(Copy)
+struct Field {
+    x: f64
+    y: f64
+}
+
+fn sector_cloud(n: u64, seed: u64, spin: f64) -> Vec<Clump> {
+    let bodies = Vec.with_capacity<Clump>(n)
+    let state = seed % 2147483646 + 1
+    while bodies.len() < n {
+        state = state * 48271 % 2147483647
+        let x = (state % 40001).to_f64()/100.0 - 200.0
+        state = state * 48271 % 2147483647
+        let y = (state % 40001).to_f64()/100.0 - 200.0
+        if x*x + y*y <= 40000.0 {
+            bodies.push(Clump { x: x, y: y, vx: -spin*y, vy: spin*x, mass: 1.0, radius: 1.4 })
+        }
+    }
+    bodies
+}
+
+fn kernel() -> Vec<Field> {
+    let table = Vec.with_capacity<Field>(NODES*NODES)
+    for i in 0..NODES {
+        for j in 0..NODES {
+            let dx = ((j%SIDE).to_f64() - (i%SIDE).to_f64())*SPACE
+            let dy = ((j/SIDE).to_f64() - (i/SIDE).to_f64())*SPACE
+            let r2 = dx*dx + dy*dy + SOFT2
+            let k = DT*GRAVITY/(r2*std.f64.sqrt(r2))
+            table.push(Field { x: k*dx, y: k*dy })
+        }
+    }
+    table
+}
+
+fn mesh_coord(x: f64) -> f64 {
+    std.num.clamp(x/SPACE + 11.5, 0.0, 23.0)
+}
+
+fn mesh_kick(mut bodies: Vec<Clump>, table: Vec<Field>) {
+    let mass = Vec.filled<f64>(NODES, 0.0)
+    let cells = Vec.with_capacity<u64>(4*bodies.len())
+    let weights = Vec.with_capacity<f64>(4*bodies.len())
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        let x = mesh_coord(a.x)
+        let y = mesh_coord(a.y)
+        let ix = std.num.min(x.to_u64(), SIDE-2)
+        let iy = std.num.min(y.to_u64(), SIDE-2)
+        let fx = x - ix.to_f64()
+        let fy = y - iy.to_f64()
+        for d in 0..4 {
+            let key = (iy+d/2)*SIDE + ix+d%2
+            let wx = if d%2 == 0 { 1.0-fx } else { fx }
+            let wy = if d < 2 { 1.0-fy } else { fy }
+            let w = wx*wy
+            cells.push(key)
+            weights.push(w)
+            mass[key] += w*a.mass
+        }
+    }
+    let field = Vec.with_capacity<Field>(NODES)
+    for i in 0..NODES {
+        let x = 0.0
+        let y = 0.0
+        for j in 0..NODES {
+            let k = table[i*NODES+j]
+            x += k.x*mass[j]
+            y += k.y*mass[j]
+        }
+        field.push(Field { x: x, y: y })
+    }
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        for j in i*4..i*4+4 {
+            let f = field[cells[j]]
+            a.vx += weights[j]*f.x
+            a.vy += weights[j]*f.y
+        }
+        bodies[i] = a
+    }
+}
+
+// Stable disjoint pairs per fine cell. Shift the grid each tick.
+fn sector_drift(mut bodies: Vec<Clump>, tick: u64) {
+    let n = bodies.len()
+    let waiting = Vec.filled<u64>(256*256, n)
+    let sx = (tick%2).to_f64()*2.0
+    let sy = (tick/2%2).to_f64()*2.0
+    for i in 0..n {
+        let b = bodies[i]
+        b.x += DT*b.vx
+        b.y += DT*b.vy
+        bodies[i] = b
+        let x = b.x+512.0+sx
+        let y = b.y+512.0+sy
+        if x >= 0.0 && x < 1024.0 && y >= 0.0 && y < 1024.0 {
+            let key = (y/4.0).to_u64()*256 + (x/4.0).to_u64()
+            let j = waiting[key]
+            if j == n { waiting[key] = i }
+            else {
+                waiting[key] = n
+                let a = bodies[j]
+                let dx = a.x-b.x
+                let dy = a.y-b.y
+                let u = a.vx-b.vx
+                let v = a.vy-b.vy
+                let r2 = dx*dx+dy*dy
+                let r = a.radius+b.radius
+                if r2 <= r*r && u*u+v*v < 2.0*GRAVITY*(a.mass+b.mass)/std.f64.sqrt(r2+SOFT2) {
+                    fuse(mut a, b, true)
+                    bodies[j] = a
+                    b.mass = 0.0
+                    bodies[i] = b
+                }
+            }
+        }
+    }
+    let live = Vec.with_capacity<Clump>(n)
+    for i in 0..n {
+        if bodies[i].mass > 0.0 { live.push(bodies[i]) }
+    }
+    bodies = live
+}
+
+fn sector(n: u64, ticks: u64, seed: u64, spin: f64, mode: str) needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let bodies = sector_cloud(n, seed, spin)
+    let direct = mode == "direct"
+    let merging = mode != "sector-free"
+    let table = if direct { Vec.new<Field>() } else { kernel() }
+    let updates: u64 = 0
+    let timer = std.time.Timer.start()
+    for tick in 0..ticks {
+        updates += bodies.len()
+        if direct { direct_kick(mut bodies) }
+        else { mesh_kick(mut bodies, table) }
+        if merging { sector_drift(mut bodies, tick) }
+        else {
+            for i in 0..bodies.len() {
+                let a = bodies[i]
+                a.x += DT*a.vx
+                a.y += DT*a.vy
+                bodies[i] = a
+            }
+        }
+    }
+    let elapsed = timer.elapsed_ns()
+    let out = "{\"ns\":$elapsed,\"updates\":$updates,\"state\":["
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        if i > 0 { out.push(",") }
+        out.push("[${(a.x*1000000.0).to_i64()},${(a.y*1000000.0).to_i64()},${(a.vx*1000000.0).to_i64()},${(a.vy*1000000.0).to_i64()},${a.mass.to_u64()}]")
+    }
+    out.push("]}\n")
+    std.sys.Stdio.write_out(out)?
+}
+
+test "sector mass and symmetry" {
+    let bodies = sector_cloud(128, 77, 0.05)
+    let table = kernel()
+    let before = 0.0
+    for i in 0..bodies.len() { before += bodies[i].vx }
+    mesh_kick(mut bodies, table)
+    sector_drift(mut bodies, 0)
+    let m = 0.0
+    let after = 0.0
+    for i in 0..bodies.len() {
+        m += bodies[i].mass
+        after += bodies[i].mass*bodies[i].vx
+    }
+    assert m == 128.0
+    assert (after-before)*(after-before) < 0.000000000001
+}

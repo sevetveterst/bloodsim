@@ -1,0 +1,182 @@
+namespace particles
+
+// Dimensionless planar gravity with Plummer softening.
+const GRAVITY: f64 = 65.0
+const SOFT2: f64 = 25.0
+
+@derive(Copy)
+struct Clump {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+    mass: f64
+    radius: f64
+}
+
+fn cloud(n: u64, seed: u64, spin: f64) -> Vec<Clump> {
+    let rng = std.rand.seeded(seed)
+    let bodies = Vec.with_capacity<Clump>(n)
+    while bodies.len() < n {
+        let x = rng.range_f64(-200.0, 200.0)
+        let y = rng.range_f64(-200.0, 200.0)
+        if x*x + y*y <= 40000.0 {
+            bodies.push(Clump {
+                x: x
+                y: y
+                vx: -spin*y + rng.range_f64(-1.5, 1.5)
+                vy: spin*x + rng.range_f64(-1.5, 1.5)
+                mass: 1.0
+                radius: 1.4
+            })
+        }
+    }
+    bodies
+}
+
+// Optional phenomenological compression, normalized to unity at mass 1.
+fn packed_radius(m: f64, compact: bool) -> f64 {
+    let contrast = if compact { 1.0 + 0.1*std.f64.sqrt(m - 1.0) } else { 1.0 }
+    1.4*std.f64.sqrt(m/contrast)
+}
+
+fn fuse(mut a: Clump, b: Clump, compact: bool) {
+    let m = a.mass + b.mass
+    a.x = (a.mass*a.x + b.mass*b.x)/m
+    a.y = (a.mass*a.y + b.mass*b.y)/m
+    a.vx = (a.mass*a.vx + b.mass*b.vx)/m
+    a.vy = (a.mass*a.vy + b.mass*b.vy)/m
+    a.mass = m
+    a.radius = packed_radius(m, compact)
+}
+
+fn direct_kick(mut bodies: Vec<Clump>) {
+    // Kick both members of each pair before drifting any center.
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        for j in i + 1..bodies.len() {
+            let b = bodies[j]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let r2 = dx*dx + dy*dy + SOFT2
+            let k = DT * GRAVITY / (r2 * std.f64.sqrt(r2))
+            a.vx += k*b.mass*dx
+            a.vy += k*b.mass*dy
+            b.vx -= k*a.mass*dx
+            b.vy -= k*a.mass*dy
+            bodies[j] = b
+        }
+        bodies[i] = a
+    }
+}
+
+fn collapse_step(mut bodies: Vec<Clump>, compact: bool) {
+    direct_kick(mut bodies)
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        a.x += DT*a.vx
+        a.y += DT*a.vy
+        bodies[i] = a
+    }
+    // Merge touching, pairwise bound centers in stable index order.
+    let live = Vec.with_capacity<Clump>(bodies.len())
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        if a.mass > 0.0 {
+            for j in i + 1..bodies.len() {
+                let b = bodies[j]
+                let dx = b.x - a.x
+                let dy = b.y - a.y
+                let r2 = dx*dx + dy*dy
+                let limit = a.radius + b.radius
+                if b.mass > 0.0 && r2 <= limit*limit {
+                    let u = a.vx - b.vx
+                    let v = a.vy - b.vy
+                    if u*u + v*v < 2.0*GRAVITY*(a.mass+b.mass)/std.f64.sqrt(r2+SOFT2) {
+                        fuse(mut a, b, compact)
+                        b.mass = 0.0
+                        bodies[j] = b
+                    }
+                }
+            }
+            live.push(a)
+        }
+    }
+    bodies = live
+}
+
+fn cloud_frame(bodies: Vec<Clump>) -> str {
+    let largest: u64 = 0
+    for i in 1..bodies.len() {
+        if bodies[i].mass > bodies[largest].mass { largest = i }
+    }
+    let center = bodies[largest]
+    let shells = Vec.filled<u64>(6, 0)
+    for i in 0..bodies.len() {
+        if i != largest {
+            let dx = bodies[i].x - center.x
+            let dy = bodies[i].y - center.y
+            let r = std.f64.sqrt(dx*dx + dy*dy)
+            let bin = if r <= center.radius { 0 } else { std.num.min(((r-center.radius)/40.0).to_u64(), 5) }
+            shells[bin] += bodies[i].mass.to_u64()
+        }
+    }
+    let out = "{\"id\":$largest,\"shells\":["
+    for i in 0..shells.len() {
+        if i > 0 { out.push(",") }
+        out.push("${shells[i]}")
+    }
+    out.push("],\"p\":[")
+    for i in 0..bodies.len() {
+        if i > 0 { out.push(",") }
+        let a = bodies[i]
+        out.push("${(a.x*100.0).to_i64()},${(a.y*100.0).to_i64()},${a.mass.to_u64()},${(a.radius*100.0).to_u64()}")
+    }
+    out.push("]}")
+    out
+}
+
+fn collapse(n: u64, ticks: u64, seed: u64, spin: f64, compact: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bodies = cloud(n, seed, spin)
+    std.sys.Stdio.write_out("{\"frames\":[")?
+    std.sys.Stdio.write_out(cloud_frame(bodies))?
+    for i in 1..ticks + 1 {
+        collapse_step(mut bodies, compact)
+        if i % 4 == 0 || i == ticks {
+            std.sys.Stdio.write_out(",\n")?
+            std.sys.Stdio.write_out(cloud_frame(bodies))?
+        }
+    }
+    std.sys.Stdio.write_out("]}\n")?
+}
+
+test "bound pair forms a single moving body" {
+    let bodies = Vec.new<Clump>()
+    let a = Clump { x: -1.0, y: 0.0, vx: 0.0, vy: 2.0, mass: 1.0, radius: 1.4 }
+    bodies.push(a)
+    a.x = 1.0
+    bodies.push(a)
+    collapse_step(mut bodies, true)
+    assert bodies.len() == 1
+    assert bodies[0].mass == 2.0 && bodies[0].vx == 0.0 && bodies[0].vy == 2.0
+    assert bodies[0].x == 0.0
+}
+
+test "fast unbound crossing does not stick" {
+    let bodies = Vec.new<Clump>()
+    let a = Clump { x: -1.0, y: 0.0, vx: 10.0, vy: 0.0, mass: 1.0, radius: 1.4 }
+    bodies.push(a)
+    a.x = 1.0
+    a.vx = -10.0
+    bodies.push(a)
+    collapse_step(mut bodies, true)
+    assert bodies.len() == 2
+}
+
+test "compression preserves mass and total linear momentum" {
+    let a = Clump { x: 0.0, y: 1.0, vx: 2.0, vy: 0.0, mass: 3.0, radius: 2.0 }
+    let b = Clump { x: 4.0, y: 1.0, vx: -2.0, vy: 4.0, mass: 1.0, radius: 1.4 }
+    fuse(mut a, b, true)
+    assert a.mass == 4.0 && a.x == 1.0 && a.vx == 1.0 && a.vy == 1.0
+    assert a.radius < packed_radius(4.0, false)
+}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodSim · Коллапс облака</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080e18;color:#f1f5ff;font:15px system-ui;color-scheme:dark}
+main{max-width:1120px;padding:3vw;margin:auto}small,footer,aside p{color:#a7bacf;line-height:1.55}
+h1{font-weight:550;font-size:clamp(26px,4vw,44px);margin:7px 0 24px}small{letter-spacing:2px;color:#7ce6df}
+article{display:grid;grid-template-columns:1fr 315px;gap:22px}
+canvas{display:block;width:100%;background:radial-gradient(#101e32,#040812);border-radius:16px}
+aside,section{min-width:0}aside{padding:20px;background:#111b2b;border-radius:16px}label,select{display:block;width:100%}
+select,button{padding:10px;border:1px solid #33425a;border-radius:8px;font:inherit;background:#19263c;color:white;cursor:pointer}
+select{margin:6px 0 14px}button:first-child{background:#92ece0;color:#061a25;min-width:94px}
+nav,div{display:flex;align-items:center;gap:10px;justify-content:space-between}nav{margin-top:12px}input{min-width:40px;flex:1;accent-color:#92ece0}
+strong{font-size:29px;color:#ffcb86}div{margin:10px 0;font-variant-numeric:tabular-nums}h3{margin:22px 0 6px;font-weight:550}
+i{height:6px;flex:1;background:linear-gradient(90deg,#7ce6df var(--v),#27374d var(--v));border-radius:5px}
+span{width:74px}b{width:60px;text-align:right;font-weight:500}footer,aside p{font-size:13px;margin:12px 0}
+@media(max-width:800px){article{grid-template-columns:1fr}main{padding:16px}nav{flex-wrap:wrap}}
+</style>
+<main><small>BLOODSIM　/　02　 ·　SEED 77</small><h1>Коллапс вращающегося облака</h1>
+<article><section><canvas id="sky" width="1200" height="1040" aria-label="Гравитационное слипание частиц"></canvas>
+<nav><button id="play">Пауза</button><button id="reset">Сначала</button><input id="seek" aria-label="Шаг" type="range" min="0" max="450" value="0"><output id="tick"></output></nav>
+<footer>Яркость показывает массу. Кольца отсчитываются от края крупнейшего сгустка. Камера охватывает исходное облако, часть тел может выйти за кадр. Расчёт учитывает их все.</footer></section>
+<aside>
+<label>Начальное вращение ω<select id="spin"><option>0</option><option selected>0.025</option><option>0.05</option><option>0.075</option></select></label>
+<label>Слипание<select id="law"><option value="compact">С уплотнением</option><option value="flat">Постоянная плотность</option></select></label>
+<div>Крупнейшее тело<strong id="mass"></strong></div><div>Всего тел<output id="n"></output></div>
+<div>Плотность тела<output id="rho"></output></div>
+<h3>Окружающее вещество</h3>
+<p>Масса на 1 000 ед.² в кольцах шириной 40. Длины полос относительно максимума в кадре.</p>
+<section id="profile"></section><div>Масса за кольцами<output id="outer"></output></div>
+<label><input type="checkbox" id="rings" checked> Показывать кольца</label>
+</aside></article>
+<footer>Двумерная модель в условных единицах. Гравитация и слияния рассчитаны на Blood. Плотность тела задана правилом слипания. Кольца измеряют распределение вещества, а не зоны переноса энергии в Солнце.</footer>
+</main><script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id), runs=JSON.parse($('data').textContent), c=$('sky').getContext('2d');
+let frame=0, running=!matchMedia('(prefers-reduced-motion: reduce)').matches, last=performance.now();
+function circle(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2)}
+function draw(){
+ const run=runs.find(d=>d.spin===Number($('spin').value)&&d.law===$('law').value);
+ const {p,id,shells}=run.frames[Math.floor(frame)], a=id*4, R=p[a+3]/100;
+ c.clearRect(0,0,1200,1040);
+ c.save();c.translate(600,520);c.scale(2.28,2.28);
+ if($('rings').checked && p[a+2]>1){
+   c.lineWidth=.55;c.strokeStyle='#8cced64a';c.setLineDash([2,3]);
+   for(let j=1;j<=5;j++){circle(p[a]/100,p[a+1]/100,R+40*j);c.stroke()}
+ }
+ c.globalCompositeOperation='lighter';
+ for(let i=0;i<p.length;i+=4){
+   const x=p[i]/100,y=p[i+1]/100,m=p[i+2],r=p[i+3]/100;
+   const color=m===1?'#70caff':m<10?'#69ecda':m<50?'#ffb35f':'#ff7937';
+   const g=c.createRadialGradient(x,y,0,x,y,4*r);
+   g.addColorStop(0,'#fffde4');g.addColorStop(.24,color);g.addColorStop(.26,color+'50');g.addColorStop(1,color+'00');
+   c.fillStyle=g;c.fillRect(x-4*r,y-4*r,8*r,8*r);
+ }
+ c.restore();
+ $('mass').textContent=p[a+2]+' / 512';$('n').value=p.length/4;
+ $('rho').value=(1000*p[a+2]/(Math.PI*R*R)).toFixed(1)+' / 1 000 ед.²';
+ const d=shells.slice(0,5).map((m,i)=>1000*m/(Math.PI*40*(2*R+80*i+40)));
+ $('profile').innerHTML=d.map((v,i)=>'<div><span>'+40*i+'–'+40*(i+1)+'</span><i style="--v:'+100*v/Math.max(...d,.00001)+'%"></i><b>'+v.toFixed(2)+'</b></div>').join('');
+ $('outer').value=shells[5];$('seek').value=Math.floor(frame);$('tick').value=Math.floor(frame)*4+' / 1800';
+ $('play').textContent=running?'Пауза':'Играть';
+}
+$('play').onclick=()=>{if(frame>=450)frame=0;running=!running;draw()};
+$('reset').onclick=()=>{frame=0;running=true;draw()};
+$('seek').oninput=e=>{running=false;frame=+e.target.value;draw()};
+for(const id of ['spin','law','rings'])$(id).onchange=draw;
+function loop(now){
+ if(running){const old=Math.floor(frame);frame=Math.min(450,frame+Math.min(100,now-last)*.025);
+ if(frame===450)running=false;if(Math.floor(frame)!==old)draw()}
+ last=now;requestAnimationFrame(loop)
+}
+draw();requestAnimationFrame(loop);
+</script></html>

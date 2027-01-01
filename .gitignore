@@ -13,3 +13,9 @@
 *.log
 .env
 .env.*
+
+/Collapse.html
+
+/Sector.html
+
+/T66.html

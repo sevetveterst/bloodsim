@@ -1,16 +1,29 @@
-# BloodSim — Particle Lab
+# BloodSim — scientific simulations in Blood
 
-An experimental open-source sandbox for deterministic particle and game simulations written in [Blood](https://github.com/anomalyco/blood). The goal is to explore how AI-assisted development, native execution and built-in verification can make reusable simulation code easier to develop and test.
+[Русская версия](README.ru.md) · [Research data](benchmarks) · [MIT](LICENSE)
 
-**Status: early working prototype (v0.1.0).** It is an independent research experiment, not a production physics engine. The physics runs entirely in Blood. The small browser viewer uses JavaScript only to render frames calculated by the native binary, and a local Node.js server can request new calculations. No model API is required at runtime.
+**Our goal is to build a next-generation environment for scientific simulations that run on modest hardware.** We want researchers and AI agents to be able to define an experiment, run it locally, check the physics and reproduce the result. We measure compute time and peak memory alongside numerical error and conservation laws.
+
+BloodSim is an early research prototype built with [Blood](https://github.com/anomalyco/blood). The current CLI and browser replays run without an AI service. We plan to let agents submit parameter sweeps and inspect structured results. Local AI models could then suggest follow-up experiments and flag anomalous runs, with model versions, inputs and decisions recorded for reproducibility. Built-in model inference is planned.
+
+## Research results on Apple M5 Pro
+
+| Experiment | Observation | Scope |
+|---|---|---|
+| [Collision grid](benchmarks/grid-m5-pro.jsonl) | 2.81–3.58× faster than all pairs in Blood | Matching positions, velocities and contact counts at each step for five tested sizes |
+| [Cloud collapse](COLLAPSE.ru.md) | With compression, median largest mass fell from 507 to 65 out of 512 between zero and fastest rotation | 24 runs across three seeds and two compression rules |
+| [Blood and NumPy](SECTOR.ru.md) | At 16,384 particles without merging, 59.07 vs 169.22 ms for 240 steps | With merging at that size, the coarse mesh differed from direct gravity by 57.38% in radial mass distribution |
+| [T-66 cosmology](experiments/t66/README.md) | All 66 density maps and the final summary matched byte for byte | Up to 825,490 particles. Blood replaced the octree walk in a C++ solver. The walk took 173.28 s vs 168.59 s in C++ in one paired run |
+
+The T-66 experiment needs a separate legacy checkout and reference files. Its [full logs](benchmarks/t66-full.txt) include both the traversal and end-to-end times. These measurements do not establish a general performance ranking.
 
 ## What works
 
 - 2D equal-mass particles, central attraction or repulsion, reflective boundaries and lossy contact impulses.
 - Fixed 60 Hz simulation steps, seeded initialization, integer-scaled frame coordinates for replay.
-- Native CLI: benchmark mode (no frame output) and JSON replay mode.
+- Native CLI with benchmark, equivalence check and JSON replay modes.
 - Interactive browser replay and local recalculation at 256, 512, 1,024 or 2,048 particles.
-- Six native tests, plus a replay verifier checking matching output and bounded positions.
+- Twelve native tests in the main package, plus a replay verifier checking matching output and bounded positions.
 
 ## Getting started
 
@@ -35,7 +48,29 @@ The CLI can also be used independently:
 node scripts/benchmark.js
 ```
 
-Arguments: particle count, number of ticks, seed, attraction strength, output mode (`bench` or `replay`).
+Arguments are particle count, ticks, seed, attraction strength, output mode and optional solver. Both `bench` and `replay` use `grid` from 256 particles up and `pairs` below that. This conservative threshold is the smallest benchmark size. The `verify` mode always runs both solvers and reports JSON equality. Check the returned boolean or run the benchmark script for automated failure detection.
+
+```sh
+./particles 2048 600 77 0.65 bench pairs
+./particles 2048 600 77 0.65 bench grid
+./particles 2048 600 77 0.65 verify
+```
+
+## Ordered grid experiment
+
+The 960 × 540 domain uses 80 × 45 cells of side 12. After integration each particle belongs to one linked list. For each index i we remove i and search the cells intersecting its center ± one diameter along both axes. Any overlap must be in this rectangle. We select the lowest overlapping index j still eligible, apply the original impulse and correction, relocate j if needed, then search again around the new center of i for indices above j. Skipped pairs would have had no effect. This preserves the sequential order even for contact chains. Edge cells also hold temporarily out-of-bounds centers until the original final reflection pass.
+
+Apple M5 Pro, macOS 27.2.1, Blood 0.0.30 (#76630ce8), Apple Clang 21.0.0, Node 26.8.1. Run `sh scripts/build.sh`, `node scripts/verify-replay.js` and `node scripts/benchmark.js`. Each size starts with a separate full-state check. Five runs per solver alternate which solver goes first, starting with pairs. Times are medians of internal compute times in milliseconds for 600 ticks, seed 77, strength 0.65. They include grid allocation and rebuilding each tick, excluding startup, initialization, verification, rendering and JSON output. Speedup divides the two medians. [Raw runs in execution order per solver](benchmarks/grid-m5-pro.jsonl).
+
+| Particles | Pairs (ms) | Grid (ms) | Speedup | Contacts |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 8.44 | 2.88 | 2.93× | 6344 |
+| 512 | 30.83 | 8.60 | 3.58× | 30630 |
+| 1024 | 120.51 | 34.89 | 3.45× | 253829 |
+| 2048 | 480.32 | 170.91 | 2.81× | 1568964 |
+| 4096 | 1890.52 | 653.28 | 2.89× | 5435447 |
+
+All eight native tests passed and lint reported zero findings. At all five sizes, every tick matched in contact count and numeric f64 values of x, y, vx and vy. An additional 27 checks passed for the Cartesian product of counts 64/257/1000, seeds 0/1/123456 and strengths −2/0/2 over 360 ticks. Default replay JSON matched a separate build of commit `1036fb7` at all five sizes plus 255 for the benchmark parameters, excluding only compute_ns. These checks cover selected inputs on one machine. They do not prove general equivalence or a universal speedup.
 
 ## First benchmark — January 1, 2027
 
@@ -52,20 +87,27 @@ Repeated trials on the same machine and compiler produced identical quantized co
 
 ## Research roadmap
 
+- [ ] Define a versioned scenario format and record CPU, memory and accuracy budgets.
+- [ ] Add an agent interface for repeatable experiments and optional local model inference.
+
 - [x] Establish a simple, tested all-pairs baseline.
-- [ ] Spatial grid broad phase with correctness comparison against the baseline.
+- [x] Spatial grid broad phase with correctness comparison against the baseline.
 - [ ] Record and compare replay hashes across macOS and Linux ARM64.
-- [ ] Headless scenario format and parameter sweeps.
+- [ ] Automate parameter sweeps with reference checks.
 - [ ] Add independent benchmark implementations with equivalent rules and workloads.
 - [ ] Explore WebAssembly viewer integration and higher particle counts.
 - [ ] Build reusable examples for game simulations and document agent-assisted verification workflows.
 
 ## Limitations
 
-The current algorithm enumerates all unordered pairs in O(N²). Discrete time stepping may miss very fast contacts, and tightly packed particles may retain overlaps. Contact counts include repeated contacts. Blood is pre-alpha and its interfaces may change. The viewer is a replay of native-computed frames, not a live WebAssembly solver. This repository does not claim production readiness, scientific physical accuracy, external adoption, or funding.
+The reference solver enumerates all unordered pairs in O(N²). The grid can be slower in crowded cells because each contact triggers a new search and list removal can be linear. The original collision modes accept up to 4,096 particles. The sector mesh accepts up to 32,768. Discrete time stepping may miss very fast contacts, and tightly packed particles may retain overlaps. Contact counts include repeated contacts. Blood is pre-alpha and its interfaces may change. The viewer is a replay of native-computed frames, not a live WebAssembly solver. This repository does not claim production readiness, scientific physical accuracy, external adoption, or funding.
 
 Contributions and reproducible bug reports are welcome. Use the pinned toolchain and include the seed, input parameters, OS, compiler version, observed/expected result, and relevant test output. Keep private data and credentials out of issues and commits.
 
+## Cloud collapse experiment
+
+After building, run `node scripts/collapse.js` and open `Collapse.html`. Compare eight seeded replays or inspect [24 runs](benchmarks/collapse.jsonl). Example: `./particles 512 1800 77 0.025 collapse compact`. The fourth argument is angular velocity. Choose `compact` for prescribed compression or `flat` for constant surface density. Bound overlapping bodies merge under softened planar gravity. This model omits gas pressure, internal spin and thermal evolution. Rings measure surrounding mass, not stellar interiors. [Method and limitations in Russian](COLLAPSE.ru.md).
+
 ## License
 
-[MIT](LICENSE). Blood itself is a separate project with its own license; no compiler binaries or third-party assets are bundled here.
+[MIT](LICENSE). Blood and external research dependencies retain their own licenses.

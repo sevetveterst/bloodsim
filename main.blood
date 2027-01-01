@@ -74,16 +74,96 @@ fn collide(mut a: Particle, mut b: Particle) -> bool {
     true
 }
 
-fn step(mut ps: Vec<Particle>, strength: f64) -> u64 {
-    for i in 0..ps.len() {
-        let p = ps[i]
-        p.vx = (p.vx + (WIDTH * 0.5 - p.x) * strength * DT) * 0.999
-        p.vy = (p.vy + (HEIGHT * 0.5 - p.y) * strength * DT) * 0.999
-        p.x += p.vx * DT
-        p.y += p.vy * DT
-        reflect(mut p)
-        ps[i] = p
+// Each list contains particle indices. ps.len() marks the end.
+const CELL: f64 = 12.0
+const COLS: u64 = 80
+const ROWS: u64 = 45
+
+fn axis(x: f64, size: u64) -> u64 {
+    // Corrections may temporarily push centers beyond the walls.
+    if x <= 0.0 { return 0 }
+    if x >= size.to_f64() * CELL { return size - 1 }
+    (x / CELL).to_u64()
+}
+
+fn cell(p: Particle) -> u64 {
+    axis(p.y, ROWS) * COLS + axis(p.x, COLS)
+}
+
+fn insert(mut heads: Vec<u64>, mut links: Vec<u64>, key: u64, id: u64) {
+    links[id] = heads[key]
+    heads[key] = id
+}
+
+fn remove_id(mut heads: Vec<u64>, mut links: Vec<u64>, key: u64, id: u64) {
+    let prev = heads[key]
+    if prev == id {
+        heads[key] = links[id]
+        return
     }
+    while links[prev] != id { prev = links[prev] }
+    links[prev] = links[id]
+}
+
+// Find the earliest remaining overlap in baseline order, independent of list order.
+fn next_hit(ps: Vec<Particle>, heads: Vec<u64>, links: Vec<u64>, a: Particle, start: u64) -> u64 {
+    let d = 2.0 * RADIUS
+    let best = ps.len()
+    let left = axis(a.x - d, COLS)
+    let right = axis(a.x + d, COLS) + 1
+    let bottom = axis(a.y - d, ROWS)
+    let top = axis(a.y + d, ROWS) + 1
+    for y in bottom..top {
+        for x in left..right {
+            let j = heads[y * COLS + x]
+            while j < ps.len() {
+                if j >= start && j < best {
+                    let dx = ps[j].x - a.x
+                    let dy = ps[j].y - a.y
+                    if dx * dx + dy * dy < d * d { best = j }
+                }
+                j = links[j]
+            }
+        }
+    }
+    best
+}
+
+fn grid_pairs(mut ps: Vec<Particle>) -> u64 {
+    let n = ps.len()
+    let heads = Vec.filled<u64>(COLS * ROWS, n)
+    let links = Vec.filled<u64>(n, n)
+    for i in 0..n {
+        insert(mut heads, mut links, cell(ps[i]), i)
+    }
+    let collisions: u64 = 0
+    for i in 0..n {
+        let a = ps[i]
+        remove_id(mut heads, mut links, cell(a), i)
+        let start = i + 1
+        while start < n {
+            let j = next_hit(ps, heads, links, a, start)
+            if j == n { break }
+            let b = ps[j]
+            let old = cell(b)
+            if collide(mut a, mut b) {
+                collisions += 1
+                ps[j] = b
+                let key = cell(b)
+                if old != key {
+                    remove_id(mut heads, mut links, old, j)
+                    insert(mut heads, mut links, key, j)
+                }
+            }
+            // a moved too. Query again, never revisiting an earlier pair.
+            start = j + 1
+        }
+        ps[i] = a
+    }
+    collisions
+}
+
+fn all_pairs(mut ps: Vec<Particle>) -> u64 {
     let collisions: u64 = 0
     for i in 0..ps.len() {
         for j in i + 1..ps.len() {
@@ -96,6 +176,20 @@ fn step(mut ps: Vec<Particle>, strength: f64) -> u64 {
             }
         }
     }
+    collisions
+}
+
+fn step(mut ps: Vec<Particle>, strength: f64, grid: bool) -> u64 {
+    for i in 0..ps.len() {
+        let p = ps[i]
+        p.vx = (p.vx + (WIDTH * 0.5 - p.x) * strength * DT) * 0.999
+        p.vy = (p.vy + (HEIGHT * 0.5 - p.y) * strength * DT) * 0.999
+        p.x += p.vx * DT
+        p.y += p.vy * DT
+        reflect(mut p)
+        ps[i] = p
+    }
+    let collisions = if grid { grid_pairs(mut ps) } else { all_pairs(mut ps) }
     for i in 0..ps.len() {
         let p = ps[i]
         reflect(mut p)
@@ -126,8 +220,35 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sy
     let seed = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 77 } else { 77 }
     let strength = if args.len() > 3 { std.num.parse_f64(args[3]) ?? 0.65 } else { 0.65 }
     let mode = if args.len() > 4 { args[4] } else { "replay" }
-    if count < 2 || count > 4096 || ticks < 1 || ticks > 3600 || !std.f64.is_finite(strength) || strength < -2.0 || strength > 2.0 {
+    let mesh = mode == "sector" || mode == "sector-free"
+    let sector_mode = mesh || mode == "direct"
+    let limit: u64 = if mesh { 32768 } else if mode == "direct" && ticks <= 240 { 16384 } else { 4096 }
+    if count < 2 || count > limit || ticks < 1 || ticks > 3600 || !std.f64.is_finite(strength) || strength < -2.0 || strength > 2.0 {
         std.sys.Stdio.write_out("{\"error\":\"invalid bounded parameters\"}\n")?
+        return
+    }
+    if sector_mode {
+        sector(count, ticks, seed, strength, mode)?
+        return
+    }
+    if mode == "collapse" {
+        let law = if args.len() > 5 { args[5] } else { "compact" }
+        if law != "compact" && law != "flat" {
+            std.sys.Stdio.write_out("{\"error\":\"expected compact or flat\"}\n")?
+            return
+        }
+        collapse(count, ticks, seed, strength, law == "compact")?
+        return
+    }
+    let solver = if args.len() > 5 { args[5] } else if count >= 256 { "grid" } else { "pairs" }
+    let grid = solver == "grid"
+    if !grid && solver != "pairs" {
+        std.sys.Stdio.write_out("{\"error\":\"expected pairs or grid\"}\n")?
+        return
+    }
+    if mode == "verify" {
+        let equal = if compare_steps(count, ticks, seed, strength) { "true" } else { "false" }
+        std.sys.Stdio.write_out("{\"equal\":$equal}\n")?
         return
     }
     let ps = initialize(count, seed)
@@ -139,7 +260,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sy
     }
     for _ in 0..ticks {
         let timer = std.time.Timer.start()
-        total += step(mut ps, strength)
+        total += step(mut ps, strength, grid)
         elapsed += timer.elapsed_ns()
         if mode != "bench" {
             std.sys.Stdio.write_out(",\n")?
@@ -179,8 +300,8 @@ test "fixed seed and steps replay exactly" {
     let a = initialize(64, 77)
     let b = initialize(64, 77)
     for _ in 0..90 {
-        let ac = step(mut a, 0.65)
-        let bc = step(mut b, 0.65)
+        let ac = step(mut a, 0.65, false)
+        let bc = step(mut b, 0.65, false)
         assert ac == bc
     }
     assert snapshot(a) == snapshot(b)
@@ -197,7 +318,48 @@ test "separating particles are not accelerated by collision" {
 test "particles stay finite and inside walls over 180 ticks" {
     let ps = initialize(256, 2007)
     for _ in 0..180 {
-        let _ = step(mut ps, 0.65)
+        let _ = step(mut ps, 0.65, false)
         assert valid(ps)
     }
+}
+
+fn same_state(a: Vec<Particle>, b: Vec<Particle>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let p = a[i]
+        let q = b[i]
+        if p.x != q.x || p.y != q.y || p.vx != q.vx || p.vy != q.vy { return false }
+    }
+    true
+}
+
+fn compare_steps(count: u64, ticks: u64, seed: u64, strength: f64) -> bool {
+    let a = initialize(count, seed)
+    let b = initialize(count, seed)
+    for _ in 0..ticks {
+        let ac = step(mut a, strength, false)
+        let bc = step(mut b, strength, true)
+        if ac != bc || !same_state(a, b) || !valid(b) { return false }
+    }
+    true
+}
+
+test "grid matches positions velocities and contacts every tick" {
+    assert compare_steps(2, 20, 0, 0.0)
+    assert compare_steps(127, 180, 2007, -2.0)
+    assert compare_steps(256, 600, 77, 0.65)
+    assert compare_steps(512, 60, 42, 2.0)
+}
+
+test "grid follows corrections across cells and past walls" {
+    let a = Vec.new<Particle>()
+    let b = Vec.new<Particle>()
+    for x in [18.5f64, 18.5, 11.0, 25.0, 23.5, 23.5, 32.0, 3.0, 3.0, 3.0, 957.0, 957.0, 957.0] {
+        let p = Particle { x: x, y: 12.0, vx: x, vy: 0.0 }
+        a.push(p)
+        b.push(p)
+    }
+    let ac = all_pairs(mut a)
+    let bc = grid_pairs(mut b)
+    assert ac == bc && same_state(a, b)
 }
