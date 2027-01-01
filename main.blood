@@ -1,0 +1,203 @@
+namespace particles
+
+// A deterministic 2-D particle toy, with equal masses and reflective walls.
+const WIDTH: f64 = 960.0
+const HEIGHT: f64 = 540.0
+const RADIUS: f64 = 3.0
+const DT: f64 = 0.016666666666666666
+const RESTITUTION: f64 = 0.95
+
+@derive(Copy)
+struct Particle {
+    x: f64
+    y: f64
+    vx: f64
+    vy: f64
+}
+
+fn initialize(count: u64, seed: u64) -> Vec<Particle> {
+    let rng = std.rand.seeded(seed)
+    let result = Vec.with_capacity<Particle>(count)
+    for _ in 0..count {
+        result.push(Particle {
+            x: rng.range_f64(70.0, WIDTH - 70.0)
+            y: rng.range_f64(70.0, HEIGHT - 70.0)
+            vx: rng.range_f64(-85.0, 85.0)
+            vy: rng.range_f64(-85.0, 85.0)
+        })
+    }
+    result
+}
+
+fn reflect(mut p: Particle) {
+    if p.x < RADIUS {
+        p.x = RADIUS
+        if p.vx < 0.0 { p.vx = -p.vx * RESTITUTION }
+    }
+    if p.x > WIDTH - RADIUS {
+        p.x = WIDTH - RADIUS
+        if p.vx > 0.0 { p.vx = -p.vx * RESTITUTION }
+    }
+    if p.y < RADIUS {
+        p.y = RADIUS
+        if p.vy < 0.0 { p.vy = -p.vy * RESTITUTION }
+    }
+    if p.y > HEIGHT - RADIUS {
+        p.y = HEIGHT - RADIUS
+        if p.vy > 0.0 { p.vy = -p.vy * RESTITUTION }
+    }
+}
+
+fn collide(mut a: Particle, mut b: Particle) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let distance2 = dx * dx + dy * dy
+    let diameter = 2.0 * RADIUS
+    if distance2 >= diameter * diameter { return false }
+    let distance = std.f64.sqrt(distance2)
+    let nx = if distance > 0.000001 { dx / distance } else { 1.0 }
+    let ny = if distance > 0.000001 { dy / distance } else { 0.0 }
+    // Resolve overlap even if the two particles are already separating.
+    let correction = (diameter - distance) * 0.5
+    a.x -= correction * nx
+    a.y -= correction * ny
+    b.x += correction * nx
+    b.y += correction * ny
+    let rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
+    if rel < 0.0 {
+        let impulse = -rel * (1.0 + RESTITUTION) * 0.5
+        a.vx -= impulse * nx
+        a.vy -= impulse * ny
+        b.vx += impulse * nx
+        b.vy += impulse * ny
+    }
+    true
+}
+
+fn step(mut ps: Vec<Particle>, strength: f64) -> u64 {
+    for i in 0..ps.len() {
+        let p = ps[i]
+        p.vx = (p.vx + (WIDTH * 0.5 - p.x) * strength * DT) * 0.999
+        p.vy = (p.vy + (HEIGHT * 0.5 - p.y) * strength * DT) * 0.999
+        p.x += p.vx * DT
+        p.y += p.vy * DT
+        reflect(mut p)
+        ps[i] = p
+    }
+    let collisions: u64 = 0
+    for i in 0..ps.len() {
+        for j in i + 1..ps.len() {
+            let a = ps[i]
+            let b = ps[j]
+            if collide(mut a, mut b) {
+                ps[i] = a
+                ps[j] = b
+                collisions += 1
+            }
+        }
+    }
+    for i in 0..ps.len() {
+        let p = ps[i]
+        reflect(mut p)
+        ps[i] = p
+    }
+    collisions
+}
+
+fn snapshot(ps: Vec<Particle>) -> str {
+    let output = "["
+    for i in 0..ps.len() {
+        if i > 0 { output.push(",") }
+        let p = ps[i]
+        output.push("${(p.x * 10.0).to_i64()},${(p.y * 10.0).to_i64()}")
+    }
+    output.push("]")
+    output
+}
+
+fn valid(ps: Vec<Particle>) -> bool {
+    ps.all { p => std.f64.is_finite(p.x) && std.f64.is_finite(p.y) && std.f64.is_finite(p.vx) && std.f64.is_finite(p.vy) && p.x >= RADIUS && p.x <= WIDTH - RADIUS && p.y >= RADIUS && p.y <= HEIGHT - RADIUS }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let count = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 512 } else { 512 }
+    let ticks = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 360 } else { 360 }
+    let seed = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 77 } else { 77 }
+    let strength = if args.len() > 3 { std.num.parse_f64(args[3]) ?? 0.65 } else { 0.65 }
+    let mode = if args.len() > 4 { args[4] } else { "replay" }
+    if count < 2 || count > 4096 || ticks < 1 || ticks > 3600 || !std.f64.is_finite(strength) || strength < -2.0 || strength > 2.0 {
+        std.sys.Stdio.write_out("{\"error\":\"invalid bounded parameters\"}\n")?
+        return
+    }
+    let ps = initialize(count, seed)
+    let total: u64 = 0
+    let elapsed: u64 = 0
+    if mode != "bench" {
+        std.sys.Stdio.write_out("{\"count\":$count,\"ticks\":$ticks,\"seed\":$seed,\"width\":960,\"height\":540,\"frames\":[\n")?
+        std.sys.Stdio.write_out(snapshot(ps))?
+    }
+    for _ in 0..ticks {
+        let timer = std.time.Timer.start()
+        total += step(mut ps, strength)
+        elapsed += timer.elapsed_ns()
+        if mode != "bench" {
+            std.sys.Stdio.write_out(",\n")?
+            std.sys.Stdio.write_out(snapshot(ps))?
+        }
+    }
+    if mode != "bench" { std.sys.Stdio.write_out("\n],")? }
+    else { std.sys.Stdio.write_out("{")? }
+    let good = if valid(ps) { "true" } else { "false" }
+    std.sys.Stdio.write_out("\"collisions\":$total,\"compute_ns\":$elapsed,\"valid\":$good}\n")?
+}
+
+test "wall reflection" {
+    let p = Particle { x: 1.0, y: 80.0, vx: -10.0, vy: 0.0 }
+    reflect(mut p)
+    assert p.x == RADIUS
+    assert p.vx > 0.0
+}
+
+test "collision conserves momentum" {
+    let a = Particle { x: 100.0, y: 100.0, vx: 10.0, vy: 0.0 }
+    let b = Particle { x: 104.0, y: 100.0, vx: -10.0, vy: 0.0 }
+    assert collide(mut a, mut b)
+    assert a.vx < 0.0 && b.vx > 0.0
+    assert a.vx + b.vx == 0.0
+    assert b.x - a.x == 2.0 * RADIUS
+}
+
+test "coincident particles separate without NaN" {
+    let a = Particle { x: 100.0, y: 100.0, vx: 0.0, vy: 0.0 }
+    let b = a
+    assert collide(mut a, mut b)
+    assert b.x - a.x == 2.0 * RADIUS
+}
+
+test "fixed seed and steps replay exactly" {
+    let a = initialize(64, 77)
+    let b = initialize(64, 77)
+    for _ in 0..90 {
+        let ac = step(mut a, 0.65)
+        let bc = step(mut b, 0.65)
+        assert ac == bc
+    }
+    assert snapshot(a) == snapshot(b)
+    assert valid(a) && valid(b)
+}
+
+test "separating particles are not accelerated by collision" {
+    let a = Particle { x: 100.0, y: 100.0, vx: -10.0, vy: 0.0 }
+    let b = Particle { x: 105.0, y: 100.0, vx: 10.0, vy: 0.0 }
+    assert collide(mut a, mut b)
+    assert a.vx == -10.0 && b.vx == 10.0
+}
+
+test "particles stay finite and inside walls over 180 ticks" {
+    let ps = initialize(256, 2007)
+    for _ in 0..180 {
+        let _ = step(mut ps, 0.65)
+        assert valid(ps)
+    }
+}

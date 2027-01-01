@@ -1,0 +1,15 @@
+.blood/
+.cache/
+.DS_Store
+/particles
+/BloodSim.html
+/replay*.json
+*.o
+*.obj
+*.exe
+*.dll
+*.lib
+*.pdb
+*.log
+.env
+.env.*
