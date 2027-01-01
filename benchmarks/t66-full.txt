@@ -1,0 +1,26 @@
+C++
+M: 649 halos at z = 0; the halo: #14, 861 particles (1.6e+13 Msun) at (18.78, 41.54, 38.97) Mpc; M run 331 s
+D: 8942 refined parent cells, 825490 particles (572288 fine)
+[PASS] L1 64 sector journals close and sum to the box, every step     256 + 256 checks; box 16777216 quanta
+[PASS] L2 opened sector: 64 quanta per refined cell, box exact        refined 572288 = 64 x 8942; box 16777216 = 16777216
+[PASS] L3 the halo survives S -> D -> S (one cell, mass 15 %)         distance 0.272 Mpc (cell 0.391), dM/M -0.033; 52452 fine particles in it, parent mass fraction 0.0000
+[PASS] L4 canon unchanged by open/collapse; canon + heritage = reference canon d42ecc36c2ce6c98 = after collapse; with heritage d3ee9dc2a3d37f48 (matches)
+  info: S of the cube: 157334 quanta, 147 halos; time 1001 s on 18 threads; frames M 33, D 33 in frames
+
+4 passed, 0 failed
+walk 168.587064088 calls 514
+{"wall_s": 1000.702308375, "cpu_s": 3149.843547, "rss_mib": 11388.234375, "status": 0}
+All 66 projections and S.txt match the original archive byte for byte.
+Blood walk
+M: 649 halos at z = 0; the halo: #14, 861 particles (1.6e+13 Msun) at (18.78, 41.54, 38.97) Mpc; M run 324 s
+D: 8942 refined parent cells, 825490 particles (572288 fine)
+[PASS] L1 64 sector journals close and sum to the box, every step     256 + 256 checks; box 16777216 quanta
+[PASS] L2 opened sector: 64 quanta per refined cell, box exact        refined 572288 = 64 x 8942; box 16777216 = 16777216
+[PASS] L3 the halo survives S -> D -> S (one cell, mass 15 %)         distance 0.272 Mpc (cell 0.391), dM/M -0.033; 52452 fine particles in it, parent mass fraction 0.0000
+[PASS] L4 canon unchanged by open/collapse; canon + heritage = reference canon d42ecc36c2ce6c98 = after collapse; with heritage d3ee9dc2a3d37f48 (matches)
+  info: S of the cube: 157334 quanta, 147 halos; time 940 s on 18 threads; frames M 33, D 33 in frames
+
+4 passed, 0 failed
+walk 173.281423282 calls 514
+{"wall_s": 940.4347804170001, "cpu_s": 3119.408694, "rss_mib": 10146.828125, "status": 0}
+All 66 projections and S.txt match the original archive byte for byte.

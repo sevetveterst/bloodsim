@@ -1,0 +1,9 @@
+{"prefix": 4, "trial": 0, "engine": "cpp", "wall_s": 8.572501584, "walk_s": 0.185448875, "calls": 5, "cpu_pct": 127.93762582056586, "rss_mib": 279.171875, "failed": []}
+{"prefix": 4, "trial": 0, "engine": "blood", "wall_s": 10.115976709000002, "walk_s": 0.176946125, "calls": 5, "cpu_pct": 123.2397262135689, "rss_mib": 279.421875, "failed": []}
+{"identical": ["M_000.bin", "state"]}
+{"prefix": 4, "trial": 1, "engine": "blood", "wall_s": 9.857724708, "walk_s": 0.166167124, "calls": 5, "cpu_pct": 123.2269956792549, "rss_mib": 279.484375, "failed": []}
+{"prefix": 4, "trial": 1, "engine": "cpp", "wall_s": 9.935422834, "walk_s": 0.165404208, "calls": 5, "cpu_pct": 122.25383059122254, "rss_mib": 279.28125, "failed": []}
+{"identical": ["M_000.bin", "state"]}
+{"prefix": 4, "trial": 2, "engine": "cpp", "wall_s": 9.714532208999998, "walk_s": 0.1644505, "calls": 5, "cpu_pct": 123.08002838183809, "rss_mib": 279.171875, "failed": []}
+{"prefix": 4, "trial": 2, "engine": "blood", "wall_s": 9.062520458000002, "walk_s": 0.166353667, "calls": 5, "cpu_pct": 125.28865510010414, "rss_mib": 279.515625, "failed": []}
+{"identical": ["M_000.bin", "state"]}

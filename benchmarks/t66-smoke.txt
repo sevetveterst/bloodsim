@@ -1,0 +1,30 @@
+C++
+M: 56 halos at z = 0; the halo: #1, 889 particles (1.32e+14 Msun) at (12.14, 37.86, 45.84) Mpc; M run 5 s
+D: 5268 refined parent cells, 364652 particles (337152 fine)
+[PASS] L1 64 sector journals close and sum to the box, every step     64 + 64 checks; box 2097152 quanta
+[PASS] L2 opened sector: 64 quanta per refined cell, box exact        refined 337152 = 64 x 5268; box 2097152 = 2097152
+[FAIL] L3 the halo survives S -> D -> S (one cell, mass 15 %)         distance 0.565 Mpc (cell 0.391), dM/M -0.047; 53363 fine particles in it, parent mass fraction 0.0000
+[NOTE] L4 reference written: f68ee5ea5fe45895e347203dbcefb4d15ec22cab777165ddfdc861281d5b0e48
+[PASS] L4 canon unchanged by open/collapse; canon + heritage = reference canon 6d3134cb857c6322 = after collapse; with heritage f68ee5ea5fe45895 (written)
+  info: S of the cube: 85391 quanta, 29 halos; time 62 s on 18 threads; frames M 9, D 9 in cpp
+
+3 passed, 1 failed
+walk 20.729063506 calls 130
+real 62.15
+user 330.99
+sys 2.30
+Blood walk
+M: 56 halos at z = 0; the halo: #1, 889 particles (1.32e+14 Msun) at (12.14, 37.86, 45.84) Mpc; M run 5 s
+D: 5268 refined parent cells, 364652 particles (337152 fine)
+[PASS] L1 64 sector journals close and sum to the box, every step     64 + 64 checks; box 2097152 quanta
+[PASS] L2 opened sector: 64 quanta per refined cell, box exact        refined 337152 = 64 x 5268; box 2097152 = 2097152
+[FAIL] L3 the halo survives S -> D -> S (one cell, mass 15 %)         distance 0.565 Mpc (cell 0.391), dM/M -0.047; 53363 fine particles in it, parent mass fraction 0.0000
+[PASS] L4 canon unchanged by open/collapse; canon + heritage = reference canon 6d3134cb857c6322 = after collapse; with heritage f68ee5ea5fe45895 (matches)
+  info: S of the cube: 85391 quanta, 29 halos; time 61 s on 18 threads; frames M 9, D 9 in blood
+
+3 passed, 1 failed
+walk 20.563103379 calls 130
+real 61.45
+user 330.89
+sys 2.03
+time: sysctl kern.clockrate: Operation not permitted
