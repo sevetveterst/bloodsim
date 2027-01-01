@@ -1,0 +1,11 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const root = path.resolve(__dirname, '..');
+const replay = execFileSync(path.join(root, 'particles'), ['2048','600','77','0.65','replay'], {encoding:'utf8', maxBuffer:22*1024*1024, timeout:15000});
+const r=JSON.parse(replay);
+if(!r.valid || r.count!==2048 || r.frames.length!==601) throw Error('Invalid simulation output');
+const html=fs.readFileSync(path.join(root,'viewer-template.html'),'utf8').replace('__REPLAY__', replay);
+fs.writeFileSync(path.join(root,'BloodSim.html'),html);
+console.log('Generated BloodSim.html from native Blood output.');
