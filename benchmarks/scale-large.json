@@ -1,0 +1,59 @@
+{
+  "seed": 20261001,
+  "steps": 64,
+  "mesh": 256,
+  "sectors": 64,
+  "workers": 18,
+  "8m": {
+    "blood": {
+      "evolve_s": 344.634710166,
+      "process_s": 347.1,
+      "process_cpu_s": 5039.27,
+      "mean_cores": 14.518208009219245,
+      "peak_rss_mib": 3048.375
+    }
+  },
+  "16m": {
+    "blood": {
+      "evolve_s": 840.475872625,
+      "process_s": 843.19,
+      "process_cpu_s": 12940.33,
+      "mean_cores": 15.346873183979884,
+      "peak_rss_mib": 4114.328125
+    }
+  },
+  "resolution_check": {
+    "different": [
+      "M_000.bin",
+      "M_001.bin",
+      "M_002.bin",
+      "M_003.bin",
+      "M_004.bin",
+      "M_005.bin",
+      "M_006.bin",
+      "M_007.bin",
+      "M_008.bin"
+    ],
+    "total_variation": [
+      0.2317504375,
+      0.16820475,
+      0.123906875,
+      0.09531275,
+      0.076682625,
+      0.0686036875,
+      0.07161775,
+      0.076981,
+      0.0823504375
+    ],
+    "frames_sha256": [
+      "afb7c67a1dc867c754a83e2c246478a30b8536111a9b19f9af386f1dbe3e5dfd",
+      "9cee07bde78eca1e976d8216ba9b568ad2e716404bc32c1fd6bb8addcddb7d85"
+    ]
+  },
+  "final_tv_by_side": {
+    "4": 0.0003260625,
+    "20": 0.0027995625,
+    "100": 0.023252125,
+    "400": 0.0823504375
+  }
+}

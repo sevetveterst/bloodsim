@@ -1,0 +1,109 @@
+{
+  "seed": 20261001,
+  "steps": 64,
+  "mesh": 256,
+  "sectors": 64,
+  "workers": 18,
+  "1m": {
+    "blood": {
+      "evolve_s": 40.590002875,
+      "process_s": 42.88,
+      "process_cpu_s": 294.13,
+      "mean_cores": 6.859374999999999,
+      "peak_rss_mib": 1520.25
+    },
+    "rust": {
+      "evolve_s": 41.021017667,
+      "process_s": 41.34,
+      "process_cpu_s": 309.91,
+      "mean_cores": 7.496613449443638,
+      "peak_rss_mib": 3134.1875
+    },
+    "check": {
+      "different": [],
+      "total_variation": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "frames_sha256": [
+        "ee13a3c0ac8846614c1fa8d9038008f12207b94e0a937947f223f4f8062dac65",
+        "ee13a3c0ac8846614c1fa8d9038008f12207b94e0a937947f223f4f8062dac65"
+      ]
+    }
+  },
+  "4m": {
+    "blood": {
+      "evolve_s": 162.436245584,
+      "process_s": 164.74,
+      "process_cpu_s": 2030.75,
+      "mean_cores": 12.327000121403422,
+      "peak_rss_mib": 2046.375
+    },
+    "rust": {
+      "evolve_s": 150.791760709,
+      "process_s": 151.03,
+      "process_cpu_s": 1901.3,
+      "mean_cores": 12.588889624577899,
+      "peak_rss_mib": 10659.390625
+    },
+    "check": {
+      "different": [],
+      "total_variation": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "frames_sha256": [
+        "7a389b52b08da68c24d7e398f2a10609fb0cf7ff936dbb75d0fe0ad07d9b4bc6",
+        "7a389b52b08da68c24d7e398f2a10609fb0cf7ff936dbb75d0fe0ad07d9b4bc6"
+      ]
+    }
+  },
+  "resolution_check": {
+    "different": [
+      "M_000.bin",
+      "M_001.bin",
+      "M_002.bin",
+      "M_003.bin",
+      "M_004.bin",
+      "M_005.bin",
+      "M_006.bin",
+      "M_007.bin",
+      "M_008.bin"
+    ],
+    "total_variation": [
+      0.671575,
+      0.491874,
+      0.351585,
+      0.266961,
+      0.21006625,
+      0.186684,
+      0.18359,
+      0.18639925,
+      0.18777475
+    ],
+    "frames_sha256": [
+      "ee13a3c0ac8846614c1fa8d9038008f12207b94e0a937947f223f4f8062dac65",
+      "7a389b52b08da68c24d7e398f2a10609fb0cf7ff936dbb75d0fe0ad07d9b4bc6"
+    ]
+  },
+  "final_tv_by_side": {
+    "4": 0.001253,
+    "20": 0.00976875,
+    "100": 0.0656445,
+    "400": 0.18777475
+  }
+}

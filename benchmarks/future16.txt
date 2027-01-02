@@ -1,0 +1,44 @@
+step=8 a=0.0326137881790662 L1=true elapsed_ns=106619554292
+step=16 a=0.053182958969449884 L1=true elapsed_ns=200859371375
+step=24 a=0.08672488792828034 L1=true elapsed_ns=295212919917
+step=32 a=0.1414213562373095 L1=true elapsed_ns=390793251334
+step=40 a=0.23061430781599362 L1=true elapsed_ns=487209789375
+step=48 a=0.3760603093086393 L1=true elapsed_ns=589672964500
+step=56 a=0.6132375635173039 L1=true elapsed_ns=710854800959
+step=64 a=1.0 L1=true elapsed_ns=863193129625
+step=65 a=1.0630321669729896 L1=true elapsed_ns=884732000834
+step=66 a=1.1300373880192898 L1=true elapsed_ns=906595488500
+step=67 a=1.2012660933466432 L1=true elapsed_ns=929217940875
+step=68 a=1.2769844983214593 L1=true elapsed_ns=952573626000
+step=69 a=1.3574755984415765 L1=true elapsed_ns=976646121084
+step=70 a=1.443040227024306 L1=true elapsed_ns=1001095907792
+step=71 a=1.5339981795628421 L1=true elapsed_ns=1026387383459
+step=72 a=1.6306894089533088 L1=true elapsed_ns=1052167743209
+step=73 a=1.7334752960595403 L1=true elapsed_ns=1078135268375
+step=74 a=1.8427400003643175 L1=true elapsed_ns=1104537490542
+step=75 a=1.9588918957550892 L1=true elapsed_ns=1131714590459
+step=76 a=2.082365096810359 L1=true elapsed_ns=1159417110875
+step=77 a=2.213621081291235 L1=true elapsed_ns=1187308771000
+step=78 a=2.353150414902115 L1=true elapsed_ns=1215656880792
+step=79 a=2.5014745847667843 L1=true elapsed_ns=1244361987417
+step=80 a=2.6591479484724934 L1=true elapsed_ns=1273801521459
+real 1274.46
+user 19272.56
+sys 65.31
+          4817616896  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             2972471  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 378  voluntary context switches
+            15755032  involuntary context switches
+     136337957052618  instructions retired
+      75005081156409  cycles elapsed
+          4817162296  peak memory footprint

@@ -1,0 +1,122 @@
+1m
+particles=1000000 init_ns=2036618500 workers=18
+../../Cosmos-run-scale/blood-1m/M 8/64
+../../Cosmos-run-scale/blood-1m/M 16/64
+../../Cosmos-run-scale/blood-1m/M 24/64
+../../Cosmos-run-scale/blood-1m/M 32/64
+../../Cosmos-run-scale/blood-1m/M 40/64
+../../Cosmos-run-scale/blood-1m/M 48/64
+../../Cosmos-run-scale/blood-1m/M 56/64
+../../Cosmos-run-scale/blood-1m/M 64/64
+L1=true evolve_ns=40590002875
+real 42.88
+user 292.68
+sys 1.45
+          1594097664  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               97490  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  14  voluntary context switches
+              318017  involuntary context switches
+       3703550861650  instructions retired
+       1253668981175  cycles elapsed
+          1593935528  peak memory footprint
+4m
+particles=4000000 init_ns=2277734458 workers=18
+../../Cosmos-run-scale/blood-4m/M 8/64
+../../Cosmos-run-scale/blood-4m/M 16/64
+../../Cosmos-run-scale/blood-4m/M 24/64
+../../Cosmos-run-scale/blood-4m/M 32/64
+../../Cosmos-run-scale/blood-4m/M 40/64
+../../Cosmos-run-scale/blood-4m/M 48/64
+../../Cosmos-run-scale/blood-4m/M 56/64
+../../Cosmos-run-scale/blood-4m/M 64/64
+L1=true evolve_ns=162436245584
+real 164.74
+user 2022.94
+sys 7.81
+          2145779712  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              168418  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  36  voluntary context switches
+             2095467  involuntary context switches
+      15932391646178  instructions retired
+       8296635842133  cycles elapsed
+          2144815192  peak memory footprint
+rust-1m
+step 8
+step 16
+step 24
+step 32
+step 40
+step 48
+step 56
+step 64
+L1=true evolve_ns=41021017667
+real 41.34
+user 307.98
+sys 1.93
+          3286433792  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              309956  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   2  voluntary context switches
+              316452  involuntary context switches
+       4129696343014  instructions retired
+       1305292079280  cycles elapsed
+          3287780784  peak memory footprint
+rust-4m
+step 8
+step 16
+step 24
+step 32
+step 40
+step 48
+step 56
+step 64
+L1=true evolve_ns=150791760709
+real 151.03
+user 1893.24
+sys 8.06
+         11177181184  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              817860  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   2  voluntary context switches
+             1710389  involuntary context switches
+      14065701126286  instructions retired
+       7903838359507  cycles elapsed
+         12302395520  peak memory footprint

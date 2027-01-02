@@ -1,0 +1,118 @@
+{
+  "machine": "Apple M5 Pro, macOS arm64",
+  "blood": "0.0.30 release",
+  "seed": 20261001,
+  "cpp_baseline": {
+    "wall_s": 1000.702308375,
+    "cpu_s": 3149.843547,
+    "rss_mib": 11388.234375,
+    "status": 0
+  },
+  "full_before_extra_cell_check": {
+    "mode": "full",
+    "wall_s": 203.418374333,
+    "cpu_s": 2644.7720830000003,
+    "rss_mib": 9092.859375,
+    "files": 67,
+    "differing_files": [],
+    "acceptance": "L1=true L2=true L3=true L4=true"
+  },
+  "full": {
+    "mode": "full",
+    "serial": false,
+    "exit_code": 0,
+    "wall_s": 203.80049575,
+    "cpu_s": 2696.454987,
+    "rss_mib": 10452.09375,
+    "files": 67,
+    "matches_manifest": true,
+    "differing_files": [],
+    "acceptance": "L1=true L2=true L3=true L4=true"
+  },
+  "smoke": {
+    "mode": "smoke",
+    "serial": false,
+    "exit_code": 3,
+    "wall_s": 22.830039458,
+    "cpu_s": 320.622619,
+    "rss_mib": 1336.65625,
+    "files": 19,
+    "matches_manifest": true,
+    "differing_files": [],
+    "acceptance": "L1=true L2=true L3=false L4=true"
+  },
+  "prefix_runs": [
+    {
+      "mode": "prefix",
+      "serial": false,
+      "exit_code": 0,
+      "wall_s": 0.8914450420000001,
+      "cpu_s": 4.557172,
+      "rss_mib": 205.0625,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    },
+    {
+      "mode": "prefix",
+      "serial": true,
+      "exit_code": 0,
+      "wall_s": 3.4849559169999997,
+      "cpu_s": 3.4755789999999998,
+      "rss_mib": 204.046875,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    },
+    {
+      "mode": "prefix",
+      "serial": true,
+      "exit_code": 0,
+      "wall_s": 3.4739378750000003,
+      "cpu_s": 3.464674,
+      "rss_mib": 204.046875,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    },
+    {
+      "mode": "prefix",
+      "serial": false,
+      "exit_code": 0,
+      "wall_s": 0.6537540000000001,
+      "cpu_s": 4.45533,
+      "rss_mib": 204.671875,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    },
+    {
+      "mode": "prefix",
+      "serial": false,
+      "exit_code": 0,
+      "wall_s": 0.6534755,
+      "cpu_s": 4.473804,
+      "rss_mib": 204.6875,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    },
+    {
+      "mode": "prefix",
+      "serial": true,
+      "exit_code": 0,
+      "wall_s": 3.474483292,
+      "cpu_s": 3.4644809999999997,
+      "rss_mib": 204.046875,
+      "files": 2,
+      "matches_manifest": true,
+      "differing_files": [],
+      "acceptance": ""
+    }
+  ]
+}

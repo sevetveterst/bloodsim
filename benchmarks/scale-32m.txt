@@ -1,0 +1,30 @@
+particles=32000000 init_ns=3332215208 workers=18
+../../Cosmos-run-32m/blood-32m/M 8/64
+../../Cosmos-run-32m/blood-32m/M 16/64
+../../Cosmos-run-32m/blood-32m/M 24/64
+../../Cosmos-run-32m/blood-32m/M 32/64
+../../Cosmos-run-32m/blood-32m/M 40/64
+../../Cosmos-run-32m/blood-32m/M 48/64
+../../Cosmos-run-32m/blood-32m/M 56/64
+../../Cosmos-run-32m/blood-32m/M 64/64
+L1=true evolve_ns=1717304582458
+real 1720.94
+user 26620.95
+sys 79.62
+          9592504320  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             2259260  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 723  voluntary context switches
+            20466812  involuntary context switches
+     218284839274155  instructions retired
+     103821847252691  cycles elapsed
+         10234912520  peak memory footprint

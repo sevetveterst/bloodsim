@@ -1,0 +1,60 @@
+particles=8000000 init_ns=2239927584 workers=18
+../../Cosmos-run-large/blood-8m/M 8/64
+../../Cosmos-run-large/blood-8m/M 16/64
+../../Cosmos-run-large/blood-8m/M 24/64
+../../Cosmos-run-large/blood-8m/M 32/64
+../../Cosmos-run-large/blood-8m/M 40/64
+../../Cosmos-run-large/blood-8m/M 48/64
+../../Cosmos-run-large/blood-8m/M 56/64
+../../Cosmos-run-large/blood-8m/M 64/64
+L1=true evolve_ns=344634710166
+real 347.10
+user 5023.88
+sys 15.39
+          3196452864  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              290052  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  89  voluntary context switches
+             4271621  involuntary context switches
+      39299749029965  instructions retired
+      20703878516363  cycles elapsed
+          3195243376  peak memory footprint
+particles=16000000 init_ns=2664177417 workers=18
+../../Cosmos-run-large/blood-16m/M 8/64
+../../Cosmos-run-large/blood-16m/M 16/64
+../../Cosmos-run-large/blood-16m/M 24/64
+../../Cosmos-run-large/blood-16m/M 32/64
+../../Cosmos-run-large/blood-16m/M 40/64
+../../Cosmos-run-large/blood-16m/M 48/64
+../../Cosmos-run-large/blood-16m/M 56/64
+../../Cosmos-run-large/blood-16m/M 64/64
+L1=true evolve_ns=840475872625
+real 843.19
+user 12898.61
+sys 41.72
+          4314185728  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              263509  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 249  voluntary context switches
+            11275361  involuntary context switches
+      96945568300457  instructions retired
+      50486937226769  cycles elapsed
+          4315336280  peak memory footprint
