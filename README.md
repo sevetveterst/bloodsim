@@ -6,18 +6,53 @@
 
 BloodSim is an early research prototype built with [Blood](https://github.com/anomalyco/blood). The current CLI and browser replays run without an AI service. We plan to let agents submit parameter sweeps and inspect structured results. Local AI models could then suggest follow-up experiments and flag anomalous runs, with model versions, inputs and decisions recorded for reproducibility. Built-in model inference is planned.
 
-## Research results on Apple M5 Pro
+## From a uniform cloud to a cosmic web
+
+![Three views of the same simulated volume at steps 0, 64 and 80](docs/evolution.jpg)
+
+The 16-million-particle run at steps **0, 64 and 80**, viewed from a moving camera. Each frame shows the same one million sampled particles. From step 64 to 80, the densest 1% of cells held **52.37% → 64.46%** of total mass. Cells below one fifth of the mean density occupied **62.12% → 69.81%** of the volume. These measurements use all particles on a 100³ comoving grid. [3D measurements](benchmarks/future16.json) · [Rebuild the animation](docs/program.md#replay)
+
+### How far did we scale?
+
+Apple M5 Pro, 48 GiB, CPU only, Blood 0.0.30. Each row links to measurements for one 64-step run with seed 20261001, a 50 Mpc periodic cube, 64 sectors and a fixed 256³ force mesh.
+
+| Million particles | Evolution (s) | Mean CPU cores | Peak RSS (GiB) |
+|---:|---:|---:|---:|
+| [1](benchmarks/scale.json) | 40.59 | 6.86 | 1.48 |
+| [4](benchmarks/scale.json) | 162.44 | 12.33 | 2.00 |
+| [8](benchmarks/scale-large.json) | 344.63 | 14.52 | 2.98 |
+| [16](benchmarks/scale-large.json) | 840.48 | 15.35 | 4.02 |
+| [32](benchmarks/scale-32m.json) | 1717.30 | 15.52 | 8.93 |
+| [64](benchmarks/scale-64m.json) | 4125.41 | 15.66 | 14.64 |
+
+At 64 million particles all sector mass checks passed. Doubling from 32 to 64 million increased evolution time by 2.40×. The final projected mass distributions differed by 3.59% in total variation on a 400 × 400 grid. Particle sampling also changed. This measures sensitivity to resolution, not absolute accuracy. CPU and RSS cover the entire process, including setup. [Methods and limitations (RU)](experiments/cosmos/SCALING.ru.md)
+
+In the [Rust comparison](benchmarks/scale.json), all 18 maps matched byte for byte. At four million particles Rust took 150.79 s and Blood 162.44 s. Both used the same starting states and force tables. Single runs with different threading strategies cannot establish a language ranking.
+
+### Where to start
+
+| Goal | Entry point |
+|---|---|
+| Run a small interactive experiment | [2D quick start](#getting-started) · [local server](server.js) |
+| Reproduce 3D gravity | [Blood package](experiments/cosmos) · [build and run](docs/program.md#replay) |
+| Inspect experiments | [Measurements](benchmarks) · [legacy hybrid comparison](experiments/t66) |
+| Follow development | [Configurable simulation program](docs/program.md) |
+
+The next milestone is a local program that lets a researcher choose a model, edit parameters, estimate resource use, run the solver and compare saved results. Today the 2D demo exposes limited controls and the 3D solver uses named presets.
+
+## Other research results on Apple M5 Pro
 
 | Experiment | Observation | Scope |
 |---|---|---|
 | [Collision grid](benchmarks/grid-m5-pro.jsonl) | 2.81–3.58× faster than all pairs in Blood | Matching positions, velocities and contact counts at each step for five tested sizes |
 | [Cloud collapse](COLLAPSE.ru.md) | With compression, median largest mass fell from 507 to 65 out of 512 between zero and fastest rotation | 24 runs across three seeds and two compression rules |
 | [Blood and NumPy](SECTOR.ru.md) | At 16,384 particles without merging, 59.07 vs 169.22 ms for 240 steps | With merging at that size, the coarse mesh differed from direct gravity by 57.38% in radial mass distribution |
-| [T-66 cosmology](experiments/t66/README.md) | All 66 density maps and the final summary matched byte for byte | Up to 825,490 particles. Blood replaced the octree walk in a C++ solver. The walk took 173.28 s vs 168.59 s in C++ in one paired run |
+| [Standalone T-66 in Blood](experiments/cosmos/README.md) | 203.80 s vs 1000.70 s in an earlier C++ run. All 67 files matched byte for byte | Up to 825,490 particles. Higher average CPU utilization, lower peak RSS. Parallelism and memory layout differ. [Measurements](benchmarks/cosmos.json) |
+| [Hybrid T-66](experiments/t66/README.md) | All 66 density maps and the final summary matched byte for byte | Up to 825,490 particles. Blood replaced the octree walk in a C++ solver. The walk took 173.28 s vs 168.59 s in C++ in one paired run |
 
-The T-66 experiment needs a separate legacy checkout and reference files. Its [full logs](benchmarks/t66-full.txt) include both the traversal and end-to-end times. These measurements do not establish a general performance ranking.
+Only the hybrid T-66 experiment needs a separate legacy checkout and reference files. Its [full logs](benchmarks/t66-full.txt) include both the traversal and end-to-end times. These measurements do not establish a general performance ranking.
 
-## What works
+## 2D capabilities
 
 - 2D equal-mass particles, central attraction or repulsion, reflective boundaries and lossy contact impulses.
 - Fixed 60 Hz simulation steps, seeded initialization, integer-scaled frame coordinates for replay.
@@ -94,13 +129,13 @@ Repeated trials on the same machine and compiler produced identical quantized co
 - [x] Spatial grid broad phase with correctness comparison against the baseline.
 - [ ] Record and compare replay hashes across macOS and Linux ARM64.
 - [ ] Automate parameter sweeps with reference checks.
-- [ ] Add independent benchmark implementations with equivalent rules and workloads.
+- [x] Compare fixed 3D workloads against an independent Rust implementation.
 - [ ] Explore WebAssembly viewer integration and higher particle counts.
 - [ ] Build reusable examples for game simulations and document agent-assisted verification workflows.
 
 ## Limitations
 
-The reference solver enumerates all unordered pairs in O(N²). The grid can be slower in crowded cells because each contact triggers a new search and list removal can be linear. The original collision modes accept up to 4,096 particles. The sector mesh accepts up to 32,768. Discrete time stepping may miss very fast contacts, and tightly packed particles may retain overlaps. Contact counts include repeated contacts. Blood is pre-alpha and its interfaces may change. The viewer is a replay of native-computed frames, not a live WebAssembly solver. This repository does not claim production readiness, scientific physical accuracy, external adoption, or funding.
+The reference solver enumerates all unordered pairs in O(N²). The grid can be slower in crowded cells because each contact triggers a new search and list removal can be linear. The original collision modes accept up to 4,096 particles. The 2D sector mesh accepts up to 32,768. Discrete time stepping may miss very fast contacts, and tightly packed particles may retain overlaps. Contact counts include repeated contacts. Blood is pre-alpha and its interfaces may change. The viewer is a replay of native-computed frames, not a live WebAssembly solver. This repository does not claim production readiness, scientific physical accuracy, external adoption, or funding.
 
 Contributions and reproducible bug reports are welcome. Use the pinned toolchain and include the seed, input parameters, OS, compiler version, observed/expected result, and relevant test output. Keep private data and credentials out of issues and commits.
 
