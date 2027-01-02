@@ -1,0 +1,156 @@
+namespace cosmos
+
+@derive(Copy)
+struct Point { x:f64 = 0.0, y:f64 = 0.0, z:f64 = 0.0 }
+
+fn add(a:Point,b:Point) -> Point { Point {x:a.x+b.x,y:a.y+b.y,z:a.z+b.z} }
+fn sub(a:Point,b:Point) -> Point { Point {x:a.x-b.x,y:a.y-b.y,z:a.z-b.z} }
+fn times(a:Point,k:f64) -> Point { Point {x:a.x*k,y:a.y*k,z:a.z*k} }
+fn norm(a:Point) -> f64 { sq(a.x)+sq(a.y)+sq(a.z) }
+fn coord(a:Point,d:u64) -> f64 {
+    if d == 0 { return a.x }
+    if d == 1 { return a.y }
+    a.z
+}
+fn fold(x:f64) -> f64 { x-BOX*std.f64.floor(x/BOX) }
+fn periodic(a:Point) -> Point { Point {x:fold(a.x),y:fold(a.y),z:fold(a.z)} }
+fn modes(i:u64,n:u64) -> Point {
+    Point {x:KF*freq(i%n,n),y:KF*freq(i/n%n,n),z:KF*freq(i/n/n,n)}
+}
+fn nyquist(i:u64,n:u64) -> bool { i%n == n/2 || i/n%n == n/2 || i/n/n == n/2 }
+fn pad(i:u64,n:u64) -> u64 { if i < n/2 { i } else { i+n } }
+fn padded(i:u64,n:u64) -> u64 {
+    index(pad(i%n,n),pad(i/n%n,n),pad(i/n/n,n),2*n)
+}
+
+fn gradient(field:[C],n:u64,d:u64,sign:f64) -> Vec<f64> needs {std.tasks.Tasks} {
+    let a = Vec.with_capacity<C>(field.len())
+    for i in 0..field.len() {
+        let j = if d == 0 { i%n } else if d == 1 { i/n%n } else { i/n/n }
+        let k = if j == n/2 { 0.0 } else { KF*freq(j,n) }
+        a.push(mul(C {i:sign*k},field[i]))
+    }
+    fft(mut a,n,true)
+    let v = Vec.with_capacity<f64>(field.len())
+    for t in a { v.push(t.r/field.len().to_f64()) }
+    v
+}
+
+// De-alias the quadratic source on a 2n mesh. Accumulate off-diagonal
+// terms in reference order without holding all six Hessian volumes.
+fn hessian(ph:[C],n:u64,u:u64,v:u64) -> Vec<f64> needs {std.tasks.Tasks} {
+    let a = Vec.filled<C>(8*ph.len(),C {})
+    for i in 0..ph.len() {
+        if !nyquist(i,n) {
+            let k = modes(i,n)
+            a[padded(i,n)] = scale(ph[i],-coord(k,u)*coord(k,v))
+        }
+    }
+    fft(mut a,2*n,true)
+    let out = Vec.with_capacity<f64>(a.len())
+    for t in a { out.push(t.r/ph.len().to_f64()) }
+    out
+}
+
+fn second(ph:[C],n:u64) -> Vec<C> needs {std.tasks.Tasks} {
+    let s = Vec.filled<C>(8*ph.len(),C {})
+    let x = hessian(ph,n,0,0)
+    let y = hessian(ph,n,1,1)
+    let z = hessian(ph,n,2,2)
+    for i in 0..s.len() {
+        s[i] = C {r:x[i]*y[i]+x[i]*z[i]+y[i]*z[i]}
+    }
+    for j in 0..3 {
+        let h = hessian(ph,n,j/2,if j == 0 { 1 } else { 2 })
+        for i in 0..s.len() { s[i] = C {r:s[i].r-h[i]*h[i]} }
+    }
+    fft(mut s,2*n,false)
+    let a = Vec.filled<C>(ph.len(),C {})
+    for i in 1..ph.len() {
+        if !nyquist(i,n) { a[i] = scale(scale(s[padded(i,n)],0.125),-1.0/norm(modes(i,n))) }
+    }
+    a
+}
+
+fn hubble(a:f64) -> f64 { root(0.315/(a*a*a)+0.685) }
+fn growth(a:f64) -> f64 {
+    let h = a/2000.0
+    let s = 0.0
+    for i in 1..2001 {
+        let t = (i.to_f64()-0.5)*h
+        let q = t*hubble(t)
+        s += h/(q*q*q)
+    }
+    hubble(a)*s
+}
+struct World {
+    x: Vec<Point>
+    p: Vec<Point>
+    mass: Vec<f64>
+    quanta: Vec<u64>
+    cell: Vec<u64>
+    np: u64
+    refine: u64
+}
+struct Disp { first:Vec<Point>, second_order:Vec<Point> }
+fn vector_field(ph:[C],n:u64,sign:f64) -> Vec<Point> needs {std.tasks.Tasks} {
+    let x = gradient(ph,n,0,sign)
+    let y = gradient(ph,n,1,sign)
+    let z = gradient(ph,n,2,sign)
+    let a = Vec.with_capacity<Point>(ph.len())
+    for i in 0..ph.len() { a.push(Point {x:x[i],y:y[i],z:z[i]}) }
+    a
+}
+fn displacement(n:u64) -> Disp needs {std.tasks.Tasks} {
+    let ph = linear_field(n)
+    fft(mut ph,n,false)
+    for i in 0..ph.len() {
+        if i == 0 || nyquist(i,n) { ph[i] = C {} }
+        else { ph[i] = scale(ph[i],-1.0/norm(modes(i,n))) }
+    }
+    let a = vector_field(ph,n,-1.0)
+    let b = second(ph,n)
+    Disp {first:a,second_order:vector_field(b,n,1.0)}
+}
+fn density() -> f64 { 3.0*0.315/(8.0*PI) }
+fn make(np:u64,selection:[u8]) -> World needs {std.tasks.Tasks} {
+    let r:u64 = if selection.len() == 0 { 1 } else { 4 }
+    let a = 0.02
+    let d1 = growth(a)/growth(1.0)
+    let matter = 0.315*125000.0
+    let om = log(matter/(matter+1.0-0.315))
+    let d2 = -3.0/7.0*exp(-1.0/143.0*om)*d1*d1
+    let f1 = exp(0.55*om)
+    let f2 = 2.0*exp(6.0/11.0*om)
+    let mp = density()*BOX*BOX*BOX/(np*np*np).to_f64()
+    let w = World { x:Vec.new<Point>(),p:Vec.new<Point>(),mass:Vec.new<f64>(),quanta:Vec.new<u64>(),cell:Vec.new<u64>(),np,refine:r }
+    let coarse = displacement(np)
+    let fine = if r > 1 { displacement(np*r) } else { Disp {first:Vec.new<Point>(),second_order:Vec.new<Point>()} }
+    for c in 0..np*np*np {
+        let zoom = r > 1 && selection[c] != 0
+        let b:u64 = if zoom { r } else { 1 }
+        let h = BOX/(np*b).to_f64()
+        for j in 0..b*b*b {
+            let x = c%np*b+j%b
+            let y = c/np%np*b+j/b%b
+            let z = c/np/np*b+j/b/b
+            let i = index(x,y,z,np*b)
+            let u = if zoom { fine.first[i] } else { coarse.first[i] }
+            let v = if zoom { fine.second_order[i] } else { coarse.second_order[i] }
+            let center = Point {x:(x.to_f64()+0.5)*h,y:(y.to_f64()+0.5)*h,z:(z.to_f64()+0.5)*h}
+            w.x.push(periodic(add(add(center,times(u,d1)),times(v,d2))))
+            w.p.push(times(add(times(u,f1*d1),times(v,f2*d2)),a*a*hubble(a)))
+            w.cell.push(c)
+            w.mass.push(mp/(b*b*b).to_f64())
+            w.quanta.push(64/(b*b*b))
+        }
+    }
+    w
+}
+test "seed 20261001 reference displacements" {
+    provide {std.tasks.PoolTasks} {
+        let w = make(8,Vec.new<u8>())
+        assert std.f64.to_bits(w.x[0].x) == 4614691989592793802
+        assert std.f64.to_bits(w.p[0].z) == 4570235348320765328
+    }
+}

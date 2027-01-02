@@ -1,0 +1,113 @@
+namespace cosmos
+
+fn number(i:u64,width:u64) -> str {
+    let v = "$i"
+    let prefix = ""
+    if width > v.len() {
+        for _ in v.len()..width { prefix.push("0") }
+    }
+    prefix.push(v)
+    prefix
+}
+fn fixed(x:f64,places:u64) -> str {
+    let base:u64 = if places == 4 { 10000 } else { 100000 }
+    let i = std.f64.round_ties_even(x*base.to_f64()).to_u64()
+    "${i/base}.${number(i%base,places)}"
+}
+fn triple(p:Point,places:u64) -> str {
+    "${fixed(p.x,places)} ${fixed(p.y,places)} ${fixed(p.z,places)}"
+}
+fn frame(w:World,center:Point,half:f64,a:f64,path:str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let img = Vec.filled<f32>(160000,0.0)
+    for i in 0..w.x.len() {
+        let d = image(sub(w.x[i],center))
+        if inside(d,half) {
+            let x = bin((d.x+half)/(2.0*half),400)
+            let y = bin((d.y+half)/(2.0*half),400)
+            img[y*400+x] += w.quanta[i].to_f32()
+        }
+    }
+    let b = std.bytes.Bytes.with_capacity(640008)
+    b.push_u32_le(std.f32.to_bits(a.to_f32()))
+    b.push_u32_le(400)
+    for f in img { b.push_u32_le(std.f32.to_bits(f)) }
+    std.sys.Fs.write_atomic(path,b.view_of())?
+}
+struct Summary {
+    center:Point
+    half:f64
+    mass:u64
+    count:u64
+    momentum:Point
+    grid:Vec<u64>
+    hist:Vec<u64>
+    ids:Vec<u64>
+}
+fn summarize(w:World,h:[Halo],center:Point,half:f64) -> Summary {
+    let s = Summary {center,half,mass:0,count:0,momentum:Point {},grid:Vec.filled<u64>(4096,0),hist:Vec.filled<u64>(16,0),ids:Vec.new<u64>()}
+    for i in 0..w.x.len() {
+        let d = image(sub(w.x[i],center))
+        if inside(d,half) {
+            s.mass += w.quanta[i]
+            s.count += 1
+            s.momentum = add(s.momentum,times(w.p[i],w.mass[i]))
+            let cell = index(bin((d.x+half)/(2.0*half),16),bin((d.y+half)/(2.0*half),16),bin((d.z+half)/(2.0*half),16),16)
+            s.grid[cell] += w.quanta[i]
+        }
+    }
+    for i in 0..h.len() {
+        if inside(image(sub(h[i].center,center)),half) {
+            s.ids.push(i)
+            let k = std.f64.floor(std.f64.log10(h[i].quanta.to_f64()/1280.0)/0.25)
+            if k >= 0.0 && k < 16.0 { s.hist[k.to_u64()] += 1 }
+        }
+    }
+    s
+}
+fn append_point(mut b:std.bytes.Bytes,p:Point) {
+    b.push_u64_le(std.f64.to_bits(p.x))
+    b.push_u64_le(std.f64.to_bits(p.y))
+    b.push_u64_le(std.f64.to_bits(p.z))
+}
+// Explicit little-endian T-66 record layout for archive interoperability.
+fn digest(s:Summary,h:[Halo],r:u64) -> str {
+    let b = std.bytes.Bytes.new()
+    append_point(mut b,s.center)
+    b.push_u64_le(std.f64.to_bits(s.half))
+    b.push_u32_le(r.to_u32())
+    b.push_u64_le(std.f64.to_bits(1.0))
+    b.push_u64_le(s.mass)
+    b.push_u64_le(s.count)
+    append_point(mut b,s.momentum)
+    for i in s.ids {
+        append_point(mut b,h[i].center)
+        append_point(mut b,h[i].velocity)
+        b.push_u64_le(h[i].quanta)
+        b.push_u32_le(h[i].count.to_u32())
+        b.push_u32_le(h[i].coarse.to_u32())
+    }
+    for v in s.hist { b.push_u64_le(v) }
+    for v in s.grid { b.push_u64_le(v) }
+    std.enc.hex_32(std.crypto.sha256(b.view_of()))
+}
+
+fn canonical(w:World,h:[Halo]) -> str {
+    let records = ""
+    for k in 0..64 {
+        let p = Point {x:(k%4).to_f64()+0.5,y:(k/4%4).to_f64()+0.5,z:(k/16).to_f64()+0.5}
+        let s = summarize(w,h,times(p,12.5),6.25)
+        records.push(digest(s,h,1))
+    }
+    records
+}
+
+fn summary_text(s:Summary,h:[Halo],count:u64) -> str {
+    let text = "# cube ${triple(s.center,4)} 3.1250\n# halos: x y z n quanta coarse\n"
+    for i in s.ids {
+        text.push("H ${triple(h[i].center,5)} ${h[i].count} ${h[i].quanta} ${h[i].coarse}\n")
+    }
+    text.push("# grid 16\n")
+    for v in s.grid { text.push("$v\n") }
+    text.push("# parent halo ${triple(s.center,5)} $count\n")
+    text
+}

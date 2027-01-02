@@ -1,0 +1,101 @@
+namespace cosmos
+// Deterministic polynomials for the finite argument range used by T-66.
+const PI: f64 = 3.141592653589793
+const BOX: f64 = 50.0
+const KF: f64 = 6.283185307179586 / 50.0
+const HI: f64 = 6.93147180369123816490e-01
+const LO: f64 = 1.90821492927058770002e-10
+fn sq(x: f64) -> f64 { x*x }
+fn root(x: f64) -> f64 { std.f64.sqrt(x) }
+fn nearest(x: f64) -> f64 {
+    if x < 0.0 { -std.f64.floor(0.5-x) } else { std.f64.floor(x+0.5) }
+}
+fn exp(x: f64) -> f64 {
+  let k = nearest(x*1.442695040888963387)
+  let hi = x-k*HI
+  let lo = k*LO
+  let r = hi-lo
+  let p = 1.0 / 87178291200.0
+  p = p * r + 1.0 / 6227020800.0
+  p = p * r + 1.0 / 479001600.0
+  p = p * r + 1.0 / 39916800.0
+  p = p * r + 1.0 / 3628800.0
+  p = p * r + 1.0 / 362880.0
+  p = p * r + 1.0 / 40320.0
+  p = p * r + 1.0 / 5040.0
+  p = p * r + 1.0 / 720.0
+  p = p * r + 1.0 / 120.0
+  p = p * r + 1.0 / 24.0
+  p = p * r + 1.0 / 6.0
+  p = p * r + 0.5
+  (1.0+(r*r*p-lo+hi))*std.f64.from_bits((k+1023.0).to_u64() << 52)
+}
+fn log(x: f64) -> f64 {
+  let u = std.f64.to_bits(x)
+  let e = (u >> 52).to_f64()-1023.0
+  let m = std.f64.from_bits((u & 0x000fffffffffffff) | 0x3ff0000000000000)
+  if m > 1.4142135623730951 {
+    m *= 0.5
+    e += 1.0
+  }
+  let f = m-1.0
+  let s = f/(m+1.0)
+  let z = s*s
+  let q = 1.0 / 25.0
+  q = q * z + 1.0 / 23.0
+  q = q * z + 1.0 / 21.0
+  q = q * z + 1.0 / 19.0
+  q = q * z + 1.0 / 17.0
+  q = q * z + 1.0 / 15.0
+  q = q * z + 1.0 / 13.0
+  q = q * z + 1.0 / 11.0
+  q = q * z + 1.0 / 9.0
+  q = q * z + 1.0 / 7.0
+  q = q * z + 1.0 / 5.0
+  q = q * z + 1.0 / 3.0
+  let h = 0.5*f*f
+  e*HI+((f-(h-s*(h+2.0*z*q)))+e*LO)
+}
+fn ksin(r: f64) -> f64 {
+  let z = r * r
+  let p = -1.0 / 121645100408832000.0
+  p = p * z + 1.0 / 355687428096000.0
+  p = p * z - 1.0 / 1307674368000.0
+  p = p * z + 1.0 / 6227020800.0
+  p = p * z - 1.0 / 39916800.0
+  p = p * z + 1.0 / 362880.0
+  p = p * z - 1.0 / 5040.0
+  p = p * z + 1.0 / 120.0
+  p = p * z - 1.0 / 6.0
+  return r + r * z * p
+}
+fn kcos(r: f64) -> f64 {
+  let z = r * r
+  let p = -1.0 / 6402373705728000.0
+  p = p * z + 1.0 / 20922789888000.0
+  p = p * z - 1.0 / 87178291200.0
+  p = p * z + 1.0 / 479001600.0
+  p = p * z - 1.0 / 3628800.0
+  p = p * z + 1.0 / 40320.0
+  p = p * z - 1.0 / 720.0
+  p = p * z + 1.0 / 24.0
+  let hz = 0.5 * z
+  let w = 1.0 - hz
+  return w + (((1.0 - w) - hz) + z * z * p)
+}
+
+@derive(Copy)
+struct C { r: f64 = 0.0, i: f64 = 0.0 }
+fn mul(a: C,b: C) -> C { C { r:a.r*b.r-a.i*b.i, i:a.r*b.i+a.i*b.r } }
+fn scale(a: C,b: f64) -> C { C { r:a.r*b,i:a.i*b } }
+fn phase(x: f64) -> C {
+    let k = nearest(x*0.636619772367581382433)
+    let r = ((x-k*1.57079632673412561417)-k*6.07710050630396597660e-11)-k*2.02226624871116645580e-21
+    let s = ksin(r)
+    let c = kcos(r)
+    let q = (k.to_i64() % 4 + 4)%4
+    if q == 0 { return C { r:c,i:s } }
+    if q == 1 { return C { r:-s,i:c } }
+    if q == 2 { return C { r:-c,i:-s } }
+    C { r:s,i:-c }
+}

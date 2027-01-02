@@ -1,0 +1,158 @@
+namespace cosmos
+
+fn wrap(d: f64, box: f64) -> f64 {
+    d - box * std.f64.floor(d/box + 0.5)
+}
+
+fn gap(d: f64, h: f64) -> f64 {
+    let a = if d < 0.0 { -d } else { d }
+    if a > h { a-h } else { 0.0 }
+}
+
+fn force(r2: f64, rs: f64, du: f64, soft: f64, tab: [f64]) -> f64 {
+    let r = std.f64.sqrt(r2)
+    let t = r/(2.0*rs)/du
+    let k = t.to_u64()
+    let gu = tab[k] + (t-k.to_f64())*(tab[k+1]-tab[k])
+    let q = r2+soft*soft
+    1.0/(q*std.f64.sqrt(q)) - (1.0-gu)/(r2*r)
+}
+
+
+fn image(a:Point) -> Point { Point {x:wrap(a.x,BOX),y:wrap(a.y,BOX),z:wrap(a.z,BOX)} }
+
+fn kernel_table() -> Vec<f64> {
+    let v = Vec.new<f64>()
+    for i in 0..4098 {
+        let u = i.to_f64()*DU
+        let t = 1.0
+        let s = 1.0
+        for k in 1..200 {
+            t *= (2.0*u*u)/(2.0*k.to_f64()+1.0)
+            s += t
+            if t < 1e-17*s { break }
+        }
+        let e = 2.0*u/root(PI)*exp(-u*u)
+        v.push((1.0-e*s)+e)
+    }
+    v
+}
+const DU:f64 = 0.5*4.5*1.0001/4096.0
+
+// Depth-first layout. The first entry after each subtree lets a worker
+// skip a rejected or accepted node without an explicit traversal stack.
+struct Branch {
+    center:Point
+    half:f64
+    mass:f64
+    mean:Point
+    first:u64
+    end:u64
+    next:u64
+}
+struct Tree { nodes:Vec<Branch>, order:Vec<u64>, work:Vec<u64> }
+
+fn octant(p:Point,c:Point) -> u64 {
+    let q:u64 = 0
+    if p.x >= c.x { q += 1 }
+    if p.y >= c.y { q += 2 }
+    if p.z >= c.z { q += 4 }
+    q
+}
+fn build_node(mut t:Tree,w:World,c:Point,h:f64,lo:u64,hi:u64,depth:u64) {
+    let id = t.nodes.len()
+    let sum = Point {}
+    let mass = 0.0
+    let counts = [0u64,0,0,0,0,0,0,0]
+    for k in lo..hi {
+        let j = t.order[k]
+        mass += w.mass[j]
+        sum = add(sum,times(sub(w.x[j],c),w.mass[j]))
+        counts[octant(w.x[j],c)] += 1
+    }
+    t.nodes.push(Branch {center:c,half:h,mass,mean:add(c,times(sum,1.0/mass)),first:lo,end:hi,next:id+1})
+    if hi-lo <= 8 || depth > 40 { return }
+    let pos = lo
+    for q in 0..8 {
+        let num = counts[q]
+        counts[q] = pos
+        pos += num
+    }
+    for k in lo..hi {
+        let j = t.order[k]
+        let q = octant(w.x[j],c)
+        t.work[counts[q]] = j
+        counts[q] += 1
+    }
+    for k in lo..hi { t.order[k] = t.work[k] }
+    pos = lo
+    for q in 0..8 {
+        if counts[q] > pos {
+            let child = Point {
+                x:c.x+(q%2).to_f64()*h-0.5*h
+                y:c.y+(q/2%2).to_f64()*h-0.5*h
+                z:c.z+(q/4).to_f64()*h-0.5*h
+            }
+            build_node(mut t,w,child,h*0.5,pos,counts[q],depth+1)
+            pos = counts[q]
+        }
+    }
+    let next = t.nodes.len()
+    t.nodes[id].next = next
+}
+
+fn walk_one(w:World,t:Tree,tab:[f64],i:u64,rs:f64,soft:f64) -> Point {
+    let p = w.x[i]
+    let a = Point {}
+    let cut = sq(4.5*rs)
+    let k:u64 = 0
+    while k < t.nodes.len() {
+        let b = t.nodes[k]
+        let dc = image(sub(p,b.center))
+        let near = sq(gap(dc.x,b.half))+sq(gap(dc.y,b.half))+sq(gap(dc.z,b.half))
+        if near >= cut {
+            k = b.next
+            continue
+        }
+        if b.next == k+1 {
+            for j in b.first..b.end {
+                let v = t.order[j]
+                if v == i { continue }
+                let d = image(sub(p,w.x[v]))
+                let r2 = norm(d)
+                if r2 < cut && r2 > 0.0 {
+                    a = add(a,times(d,-force(r2,rs,DU,soft,tab)*w.mass[v]))
+                }
+            }
+        } else {
+            let d = image(sub(p,b.mean))
+            let r2 = norm(d)
+            if near > 0.0 && 4.0*b.half*b.half < 0.25*r2 {
+                if r2 < cut { a = add(a,times(d,-force(r2,rs,DU,soft,tab)*b.mass)) }
+                k = b.next
+                continue
+            }
+        }
+        k += 1
+    }
+    a
+}
+
+fn short_range(w:World,tab:[f64],soft:f64,mut acc:Vec<Point>) needs {std.tasks.Tasks} {
+    let n = w.x.len()
+    let t = Tree { nodes:Vec.new<Branch>(),order:Vec.with_capacity<u64>(n),work:Vec.filled<u64>(n,0) }
+    for i in 0..n { t.order.push(i) }
+    build_node(mut t,w,Point {x:25.0,y:25.0,z:25.0},25.0,0,n,0)
+    let rs = 1.25*BOX/(2*w.np).to_f64()
+    std.tasks.par_for_chunks_mut(mut acc,512) { block, mut chunk =>
+        for j in 0..chunk.len() {
+            chunk[j] = add(chunk[j],walk_one(w,t,tab,block*512+j,rs,soft))
+        }
+    }
+}
+
+test "periodic gravity across an external sector face" {
+    let d = image(Point { x:49.5,y:-49.5,z:25.0 })
+    assert d.x == -0.5 && d.y == 0.5 && d.z == -25.0
+    assert gap(d.x,0.25) == 0.25
+}

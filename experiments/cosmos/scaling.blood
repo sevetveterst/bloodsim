@@ -1,0 +1,127 @@
+namespace cosmos
+
+// One sample or the four sites of a translated face-centred cubic cell.
+fn site(c:u64,j:u64,four:bool) -> Point {
+    let a:f64 = if four { 0.25 } else { 0.5 }
+    let x = if j >= 2 { 0.5 } else { 0.0 }
+    let y = if j%2 == 1 { 0.5 } else { 0.0 }
+    let z = if j == 1 || j == 2 { 0.5 } else { 0.0 }
+    Point {x:((c%100).to_f64()+a+x)*0.5,y:((c/100%100).to_f64()+a+y)*0.5,z:((c/10000).to_f64()+a+z)*0.5}
+}
+
+// Refine each of the 100^3 parent cells into eight subcells.
+// For 16m, use a centred pair on each body diagonal (translated BCC).
+fn sample_site(c:u64,j:u64,copies:u64) -> Point {
+    if copies <= 4 { return site(c,j,copies == 4) }
+    let base = site(c,0,false)
+    // 64m uses a 4 x 4 x 4 lattice, one mass quantum per site.
+    if copies == 64 {
+        return Point {x:base.x-0.1875+(j%4).to_f64()*0.125,
+                      y:base.y-0.1875+(j/4%4).to_f64()*0.125,
+                      z:base.z-0.1875+(j/16).to_f64()*0.125}
+    }
+    // 32m uses four translated FCC sites per subcell.
+    if copies == 32 {
+        let local = times(sub(site(0,j/8,true),site(0,0,false)),0.5)
+        let center = Point {x:base.x-0.125+(j%2).to_f64()*0.25,
+                            y:base.y-0.125+(j/2%2).to_f64()*0.25,
+                            z:base.z-0.125+(j/4%2).to_f64()*0.25}
+        return add(center,local)
+    }
+    let offset:f64 = if copies == 8 { -0.125 } else if j < 8 { -0.1875 } else { -0.0625 }
+    Point {x:base.x+offset+(j%2).to_f64()*0.25,
+           y:base.y+offset+(j/2%2).to_f64()*0.25,
+           z:base.z+offset+(j/4%2).to_f64()*0.25}
+}
+
+fn sampled(copies:u64) -> World needs {std.tasks.Tasks} {
+    let n:u64 = 128
+    let size = 1000000*copies
+    let w = World {x:Vec.with_capacity<Point>(size),p:Vec.with_capacity<Point>(size),mass:Vec.filled<f64>(size,density()*BOX*BOX*BOX/size.to_f64()),quanta:Vec.filled<u64>(size,64/copies),cell:Vec.new<u64>(),np:n,refine:1}
+    let d = displacement(n)
+    let h = BOX/n.to_f64()
+    let a = 0.02
+    let d1 = growth(a)/growth(1.0)
+    let matter = 0.315*125000.0
+    let om = log(matter/(matter+1.0-0.315))
+    let d2 = -3.0/7.0*exp(-1.0/143.0*om)*d1*d1
+    let f1 = exp(0.55*om)
+    let f2 = 2.0*exp(6.0/11.0*om)
+    for c in 0..1000000 {
+        for j in 0..copies {
+            let p = sample_site(c,j,copies)
+            let x = axis(p.x,h,n)
+            let y = axis(p.y,h,n)
+            let z = axis(p.z,h,n)
+            let u = Point {}
+            let v = Point {}
+            for k in 0..8 {
+                let t = corner(x,y,z,k,n)
+                u = add(u,times(d.first[t.0],t.1))
+                v = add(v,times(d.second_order[t.0],t.1))
+            }
+            w.x.push(periodic(add(add(p,times(u,d1)),times(v,d2))))
+            w.p.push(times(add(times(u,f1*d1),times(v,f2*d2)),a*a*hubble(a)))
+        }
+    }
+    w
+}
+
+fn scale_run(copies:u64,dir:str) -> u8 needs {std.tasks.Tasks,std.sys.Clock,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let timer = std.time.Timer.start()
+    let w = sampled(copies)
+    let bytes = std.bytes.Bytes.new()
+    for p in w.x { append_point(mut bytes,p) }
+    for p in w.p { append_point(mut bytes,p) }
+    std.sys.Fs.write_atomic("${dir}/initial",bytes.view_of())?
+    let m = mesh(256)
+    let init = timer.elapsed_ns()
+    std.sys.Stdio.write_out("particles=${w.x.len()} init_ns=$init workers=${std.tasks.Tasks.width()}\n")?
+    let ok = evolve(mut w,m,64,64,"${dir}/M",Point {x:25.0,y:25.0,z:25.0},64000000)?
+    if !ok { return 1 }
+    let elapsed = timer.elapsed_ns()
+    std.sys.Stdio.write_out("L1=true evolve_ns=${elapsed-init}\n")?
+    0
+}
+
+test "FCC centroid matches simple cubic sample" {
+    let p = Point {}
+    for j in 0..4 { p = add(p,site(999999,j,true)) }
+    assert norm(sub(times(p,0.25),site(999999,0,false))) == 0.0
+}
+
+// Shared immutable coefficients. Both solvers time only the evolution.
+fn coefficients(dir:str) -> u8 needs {std.sys.Fs} fails {std.sys.IoError} {
+    let b = std.bytes.Bytes.new()
+    let m = mesh(256)
+    for k in 0..128 {
+        let v = phase(-6.283185307179586*k.to_f64()/256.0)
+        b.push_u64_le(std.f64.to_bits(v.r))
+        b.push_u64_le(std.f64.to_bits(v.i))
+    }
+    for i in 0..64 {
+        let a = epoch(i,64)
+        let z = epoch(i+1,64)
+        let half = 0.5*(a+z)
+        append_point(mut b,Point {x:integral(a,half,false),y:integral(a,z,true),z:integral(half,z,false)})
+        b.push_u64_le(std.f64.to_bits(z))
+    }
+    for x in m.table { b.push_u64_le(std.f64.to_bits(x)) }
+    for x in m.green { b.push_u64_le(std.f64.to_bits(x)) }
+    std.sys.Fs.write_atomic("${dir}/coeff",b.view_of())?
+    0
+}
+
+test "large samples are distinct, centred and conserve parent mass" {
+    for n in [8u64,16,32,64] {
+        let sum = Point {}
+        for j in 0..n {
+            let p = sample_site(999999,j,n)
+            assert inside(sub(p,site(999999,0,false)),0.25)
+            for k in 0..j { assert norm(sub(p,sample_site(999999,k,n))) > 0.0 }
+            sum = add(sum,p)
+        }
+        assert norm(sub(times(sum,1.0/n.to_f64()),site(999999,0,false))) == 0.0
+        assert (64/n)*n == 64
+    }
+}

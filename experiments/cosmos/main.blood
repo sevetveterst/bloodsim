@@ -1,0 +1,183 @@
+namespace cosmos
+
+struct Journal { ids:Vec<u64>, totals:Vec<u64> }
+fn begin(w:World) -> Journal {
+    let j = Journal { ids:Vec.new<u64>(),totals:Vec.filled<u64>(64,0) }
+    for i in 0..w.x.len() {
+        let id = box_id(w.x[i],4)
+        j.ids.push(id)
+        j.totals[id] += w.quanta[i]
+    }
+    j
+}
+fn balance(mut j:Journal,w:World,total:u64) -> bool {
+    let actual = Vec.filled<u64>(64,0)
+    for i in 0..w.x.len() {
+        let id = box_id(w.x[i],4)
+        let old = j.ids[i]
+        if id != old {
+            j.totals[old] -= w.quanta[i]
+            j.totals[id] += w.quanta[i]
+            j.ids[i] = id
+        }
+        actual[id] += w.quanta[i]
+    }
+    let sum:u64 = 0
+    for i in 0..64 {
+        if actual[i] != j.totals[i] { return false }
+        sum += actual[i]
+    }
+    sum == total
+}
+
+fn evolve(mut w:World,m:Mesh,steps:u64,limit:u64,dir:str,center:Point,total:u64) -> bool needs {std.tasks.Tasks,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let half:f64 = if w.refine == 1 { 25.0 } else { 6.25 }
+    let j = begin(w)
+    frame(w,center,half,0.02,"${dir}_000.bin")?
+    let g = acceleration(w,m,0.02)
+    for i in 0..limit {
+        let b = epoch(i+1,steps)
+        advance(mut w,m,mut g,epoch(i,steps),b)
+        if !balance(mut j,w,total) { return false }
+        if (i+1)%8 == 0 {
+            frame(w,center,half,b,"${dir}_${number((i+1)/8,3)}.bin")?
+            std.sys.Stdio.write_out("$dir ${i+1}/$steps\n")?
+        }
+    }
+    true
+}
+
+fn warren(size:u64) -> f64 {
+    let n = size.to_f64()
+    n*(1.0-std.f64.pow(n,-0.6))
+}
+fn check_halo(s:Summary,h:[Halo],target:u64) -> (f64,f64) {
+    let distance = 1e9
+    let error = 1.0
+    for i in s.ids {
+        let d = root(norm(image(sub(h[i].center,s.center))))
+        if d < distance {
+            distance = d
+            let n = h[i].count
+            error = warren(n)*(h[i].quanta.to_f64()/n.to_f64()/64.0)/warren(target)-1.0
+        }
+    }
+    (distance,error)
+}
+
+// Check each Lagrangian cell, including the coarse background.
+fn conserved(w:World,mask:[u8]) -> bool {
+    let totals = Vec.filled<u64>(mask.len(),0)
+    for i in 0..w.cell.len() {
+        let c = w.cell[i]
+        let q:u64 = if mask[c] == 1 { 1 } else { 64 }
+        if w.quanta[i] != q { return false }
+        totals[c] += q
+    }
+    totals.all { mass => mass == 64 }
+}
+
+fn run(mode:str,dir:str) -> u8 needs {std.tasks.Tasks,std.sys.Clock,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let timer = std.time.Timer.start()
+    if mode == "1m" { return scale_run(1,dir)? }
+    if mode == "4m" { return scale_run(4,dir)? }
+    if mode == "8m" { return scale_run(8,dir)? }
+    if mode == "16m" { return scale_run(16,dir)? }
+    if mode == "32m" { return scale_run(32,dir)? }
+    if mode == "64m" { return scale_run(64,dir)? }
+    if mode == "future16" { return future_run(dir,false)? }
+    if mode == "movie16" { return future_run(dir,true)? }
+    if mode == "coeff" { return coefficients(dir)? }
+    let smoke = mode == "smoke"
+    let np:u64 = if smoke { 32 } else { 64 }
+    let steps:u64 = if smoke { 64 } else { 256 }
+    let limit = if mode == "prefix" { 4 } else { steps }
+    let w = make(np,Vec.new<u8>())
+    let m = mesh(2*np)
+    let mid = Point {x:25.0,y:25.0,z:25.0}
+    let ok = evolve(mut w,m,steps,limit,"${dir}/M",mid,np*np*np*64)?
+    if !ok { std.sys.Stdio.write_out("L1 failure in parent\n")?
+        return 1 }
+    if mode == "prefix" {
+        let b = std.bytes.Bytes.new()
+        for p in w.x { append_point(mut b,p) }
+        for p in w.p { append_point(mut b,p) }
+        std.sys.Fs.write_atomic("${dir}/state",b.view_of())?
+        return 0
+    }
+    let parent_ns = timer.elapsed_ns()
+    let h = halos(w)
+    let k:u64 = 0
+    while k < h.len() && h[k].count > 1000 { k += 1 }
+    if k == h.len() { std.sys.Stdio.write_out("No target halo\n")?
+        return 1 }
+    let target = h[k].center
+    let count = h[k].count
+    std.sys.Stdio.write_out("M: ${h.len()} halos, target $k mass $count at ${triple(target,5)}, $parent_ns ns\n")?
+    let records = canonical(w,h)
+    let mask = select_cells(w,target)
+    let refined:u64 = 0
+    for v in mask { refined += v.to_u64() }
+    let d = make(np,mask)
+    let fine:u64 = 0
+    for q in d.quanta {
+        if q == 1 { fine += 1 }
+    }
+    let exact = fine == refined*64 && d.x.len() == w.x.len()+63*refined && conserved(d,mask)
+    std.sys.Stdio.write_out("D: ${d.x.len()} particles, $fine fine\n")?
+    let closed = evolve(mut d,m,steps,steps,"${dir}/D",target,np*np*np*64)?
+    if !closed { std.sys.Stdio.write_out("L1 failure in zoom\n")?
+        return 1 }
+    let detailed = halos(d)
+    let s = summarize(d,detailed,target,3.125)
+    let diff = check_halo(s,detailed,count)
+    let survived = diff.0 <= 6.25/16.0 && std.f64.abs(diff.1) <= 0.15
+    let after = canonical(w,h)
+    let unchanged = after == records
+    let joined = after.clone()
+    joined.push(digest(s,detailed,4))
+    let tag = std.enc.hex_32(std.crypto.sha256(joined))
+    let expected = if smoke { "f68ee5ea5fe45895e347203dbcefb4d15ec22cab777165ddfdc861281d5b0e48" } else { "d3ee9dc2a3d37f486d892f410a93ac1128676514aeba9122f89019d147c6b6de" }
+    let verified = unchanged && tag == expected
+    let report = summary_text(s,detailed,count)
+    std.sys.Fs.write_atomic("${dir}/S.txt",report)?
+    std.sys.Stdio.write_out("halos ${s.ids.len()} distance ${diff.0} mass_error ${diff.1} digest $tag\nL1=$closed L2=$exact L3=$survived L4=$verified workers=${std.tasks.Tasks.width()} ns=${timer.elapsed_ns()}\n")?
+    if !exact || !verified { return 1 }
+    if !survived { return 3 }
+    0
+}
+
+pub fn main() -> u8 needs {std.sys.Env,std.sys.Stdio,std.sys.Clock,std.sys.Fs} fails {std.sys.IoError} {
+    let args = std.os.args()
+    if args.len() < 2 || args.len() > 3 || (args[0] != "smoke" && args[0] != "full" && args[0] != "prefix" && args[0] != "1m" && args[0] != "4m" && args[0] != "8m" && args[0] != "16m" && args[0] != "32m" && args[0] != "64m" && args[0] != "future16" && args[0] != "movie16" && args[0] != "coeff") || (args.len() == 3 && args[2] != "serial") {
+        std.sys.Stdio.write_out("Usage: cosmos prefix|smoke|full|1m|4m|8m|16m|32m|64m|future16|movie16|coeff NEW_OUTPUT_DIR [serial]\n")?
+        return 2
+    }
+    std.sys.Fs.create_dir(args[1])?
+    if args.len() == 3 {
+        provide {std.tasks.Tasks.Deterministic} { run(args[0],args[1])? }
+    } else {
+        provide {std.tasks.PoolTasks} { run(args[0],args[1])? }
+    }
+}
+
+test "journal follows movement across periodic boundaries" {
+    let w = World {x:Vec.new<Point>(),p:Vec.new<Point>(),mass:Vec.new<f64>(),quanta:Vec.new<u64>(),cell:Vec.new<u64>(),np:1,refine:1}
+    w.x.push(Point {x:49.9})
+    w.quanta.push(64)
+    let j = begin(w)
+    w.x[0] = Point {x:0.1}
+    assert balance(mut j,w,64)
+    assert j.totals[3] == 0 && j.totals[0] == 64
+    w.quanta[0] = 63
+    assert !balance(mut j,w,64)
+}
+
+test "zoom rejects redistributed mass even if total is unchanged" {
+    let w = World {x:Vec.new<Point>(),p:Vec.new<Point>(),mass:Vec.new<f64>(),quanta:Vec.filled<u64>(128,1),cell:Vec.filled<u64>(128,0),np:2,refine:4}
+    for i in 64..128 { w.cell[i] = 1 }
+    let mask = Vec.filled<u8>(2,1)
+    assert conserved(w,mask)
+    w.cell[64] = 0
+    assert !conserved(w,mask)
+}

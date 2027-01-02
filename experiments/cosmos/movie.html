@@ -1,0 +1,266 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodSim · Космическая сеть</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#050914;color:#e8f4ff;font:15px system-ui}main{height:100dvh;display:grid;grid-template-columns:1fr 292px}section{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse,#0b192c,#03060f 76%)}canvas{width:100%;height:100%;touch-action:none;cursor:grab;display:block}canvas:active{cursor:grabbing}header,footer{position:absolute;left:4%;pointer-events:none}header{top:4%}footer{bottom:3%;color:#96acc3;font-size:13px}strong{font:600 13px monospace;letter-spacing:2px;color:#75e2d5}h1{font-size:clamp(20px,2.4vw,36px);margin:7px 0;font-weight:550;letter-spacing:-.03em}aside{background:#0b1220;border-left:1px solid #1e2b40;padding:26px 21px;overflow:auto}h2{font-size:16px;margin:0 0 15px}p,small{color:#99afc9;font-size:13px;line-height:1.55}div{display:flex;gap:6px;align-items:center}label{display:flex;align-items:center;gap:7px;margin:14px 0 6px;font-size:14px}output{margin-left:auto;color:#8ce5dc;font:13px monospace}button,select{background:#182539;color:#dfeafa;border:1px solid #293953;padding:10px;border-radius:8px;cursor:pointer;font:inherit;flex:1}button:hover{border-color:#7ed7d3}button[aria-pressed=true]{background:#84e4d8;border-color:#84e4d8;color:#05222a}input{accent-color:#7cdece}input[type=range]{width:100%;margin:5px 0}hr{border:0;border-top:1px solid #223044;margin:22px 0}i{display:block;height:4px;background:linear-gradient(90deg,#3677d5,#62e3ee,#fff2c4,#ffa35c);margin:14px 0 5px}#legend{justify-content:space-between}#count{font:13px monospace;color:#8fe0dc}#status{color:#a7bfd8}button{white-space:nowrap} @media(max-width:760px){main{height:auto;display:block}section{height:70dvh;position:sticky;top:0;z-index:2}aside{padding:16px}footer{font-size:11px}header{top:2%}}
+main{grid-template-columns:1fr 305px}
+footer{left:4%;bottom:3%;width:92%;background:#0b1524eb;border:1px solid #293953;border-radius:14px;padding:12px 17px;pointer-events:auto}
+footer button,footer select{font-size:14px;padding:8px 11px;flex:none}
+footer div{gap:12px}
+#play{background:#83e5d4;color:#071627;width:92px;font-weight:600}
+#timeline{min-width:40px;flex:1}
+#step{font:14px monospace;color:#e3fcff;min-width:68px}
+#gpu{position:absolute;inset:0;pointer-events:none}
+#sky{position:relative}
+#hint{font:13px system-ui;color:#91acbf;margin-top:8px}
+#hint span{margin-left:auto}
+#spin{font-size:14px}
+@media(max-width:760px){main{display:block}footer{padding:9px}footer div{gap:5px;flex-wrap:wrap}#timeline{min-width:100%;order:-1}#hint{display:none}footer button,footer select{font-size:12px;padding:6px}#play{width:72px}#step{min-width:48px}}
+</style>
+<main><section><canvas id="gpu"></canvas><canvas id="sky" tabindex="0" aria-label="Вращение куба мышью или стрелками"></canvas>
+<header><strong>BLOODSIM / 3D</strong><h1>Эволюция космической сети</h1><small id="status">Загрузка координат…</small></header>
+<footer>
+<div><button id="play">Пауза</button><button id="prev" title="Предыдущий шаг">−1</button><button id="next" title="Следующий шаг">+1</button>
+<input type="range" min="0" max="__LAST__" value="0" step=".01" id="timeline" aria-label="Ход симуляции"><span id="step"></span>
+<select id="speed" aria-label="Скорость воспроизведения"><option value=".5">¼×</option><option value="1">½×</option><option value="2" selected>1×</option><option value="4">2×</option><option value="8">4×</option></select></div>
+<div id="hint">Пробел — пауза · Тяните куб для вращения<span id="mode"></span></div></footer></section>
+<aside><h2>Время симуляции</h2>
+<div><button id="s0">Начало</button><button id="s64">Шаг 64</button><button id="s80">Финал</button></div>
+<label><input type="checkbox" id="smooth" checked>Плавное движение</label>
+<label><input type="checkbox" id="loop" checked>Повторять</label>
+<p>Один шаг за полсекунды при 1×. Между шагами положения сглаживаются. Отключите сглаживание для просмотра только рассчитанных кадров.</p><hr>
+<h2>Камера</h2>
+<div><button id="spin" aria-pressed="false">Вращать</button><button id="reset">Сбросить</button></div>
+<label for="zoom">Масштаб<output id="zval"></output></label><input id="zoom" type="range" min="0.5" max="6" step=".01" value="1">
+<div><button data-view="xy">XY</button><button data-view="xz">XZ</button><button data-view="yz">YZ</button></div>
+<label><input type="checkbox" id="box" checked>Границы куба</label><label><input type="checkbox" id="grid">Секторы 4 × 4 × 4</label><hr>
+<h2>Плотность вещества</h2><i></i><div id="legend"><small>Низкая</small><small>Высокая</small></div>
+<label for="dens">Минимум<output id="dval"></output></label><input id="dens" type="range" min="0" max="12" step=".25" value="0">
+<label for="slice">Срез<select id="slice"><option value="-1">Весь куб</option><option value="0">По X</option><option value="1">По Y</option><option value="2">По Z</option></select></label>
+<div id="cut" hidden style="display:none"><label>Центр, Мпк<output id="cval"></output></label><input type="range" min="0" max="50" value="25" step=".25" id="mid"><label>Толщина, Мпк<output id="wval"></output></label><input type="range" min=".5" max="50" step=".5" value="5" id="width"></div>
+<hr><span id="count"></span>
+<p>Куб 50 сопутствующих Мпк. Для движения отобран 1 млн из 16 млн частиц. Плотность в ячейках 0,5 Мпк рассчитана по всем частицам. Шкала показывает отношение к средней плотности.</p>
+<p>Колесо меняет масштаб. Shift и перетаскивание смещают куб. Стрелки вращают его.</p></aside></main>
+<script>
+const $=id=>document.getElementById(id),canvas=$('sky'),ctx=canvas.getContext('2d')
+function decode(s){const a=atob(s),b=new Uint8Array(a.length);for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);return new Uint16Array(b.buffer)}
+const end=__LAST__,cache=new Map(),pending=new Map()
+let step=0,playing=true,yaw=-.48,pitch=.32,dx=0,dy=0,spin=false,queued=false,last=0,failed=false
+const embedded=/*INLINE*/null
+const gl=embedded ? null : $('gpu').getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:true})
+const layer=document.createElement('canvas'),lc=layer.getContext('2d')
+let img,buf,program
+function shader(type,source){
+ const obj=gl.createShader(type);gl.shaderSource(obj,source);gl.compileShader(obj)
+ if(!gl.getShaderParameter(obj,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(obj))
+ return obj
+}
+if(gl){
+ program=gl.createProgram()
+ gl.attachShader(program,shader(gl.VERTEX_SHADER,`#version 300 es
+ precision highp float;
+ layout(location=0) in vec4 src;
+ layout(location=1) in vec4 dst;
+ uniform vec4 rot,screen,settings;
+ uniform vec2 size;
+ uniform float alpha;
+ out vec3 tint;
+ void main(){
+   vec3 delta=dst.xyz-src.xyz;
+   vec3 p=fract(src.xyz+alpha*(delta-round(delta)));
+   float count=mix(src.w,dst.w,alpha)*65535.;
+   int axis=int(settings.x);
+   if(count<settings.y || (axis>=0 && abs(p[max(axis,0)]-settings.z)>settings.w)){
+      gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;tint=vec3(0.);return;
+   }
+   vec3 q=p-.5;
+   vec2 xy=vec2(rot.x*q.x+rot.y*q.z,rot.z*q.y+rot.w*(rot.y*q.x-rot.x*q.z));
+   vec2 pixel=screen.xy+vec2(xy.x,-xy.y)*screen.z;
+   gl_Position=vec4((pixel/size*2.-1.)*vec2(1.,-1.),0.,1.);
+   float t=clamp(log2(1.+count)/13.,0.,1.);
+   tint=mix(vec3(.016,.052,.15),vec3(.055,.175,.185),smoothstep(.15,.55,t));
+   tint=mix(tint,vec3(.44,.16,.035),smoothstep(.48,.94,t));
+   gl_PointSize=screen.w;
+ }`))
+ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ in vec3 tint;
+ out vec4 color;
+ void main(){
+   vec2 r=gl_PointCoord-.5;
+   float f=exp(-19.*dot(r,r));
+   color=vec4(tint*f,0.);
+ }`))
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+ gl.useProgram(program);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
+}
+function update(){if(!queued){queued=true;requestAnimationFrame(draw)}}
+function acceptFrame(k,source){
+ const raw=decode(source)
+ if(raw.length!==(embedded?160000:4000000)){errorFrame(k);return}
+ let entry=raw
+ if(gl){
+  entry=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry)
+  gl.bufferData(gl.ARRAY_BUFFER,raw,gl.STATIC_DRAW)
+ }
+ cache.set(k,entry)
+ const focus=Math.floor(step)
+ for(const [key,data] of cache){
+   if(key<focus-1||key>focus+4){
+     if(gl)gl.deleteBuffer(data)
+     cache.delete(key)
+   }
+ }
+ update()
+}
+function errorFrame(k){
+ failed=true;playing=false;$('play').textContent='Повторить'
+ $('status').textContent='Не удалось прочитать frames/'+k+'.js. Проверьте папку frames рядом с Movie.html.'
+}
+function load(k){
+ if(failed||k>end||cache.has(k)||pending.has(k)||pending.size>=2)return
+ if(embedded){acceptFrame(k,embedded[k]);return}
+ const tag=document.createElement('script')
+ pending.set(k,tag)
+ tag.src='frames/'+k+'.js'
+ tag.onload=()=>{pending.delete(k);tag.remove();update()}
+ tag.onerror=()=>{pending.delete(k);tag.remove();errorFrame(k)}
+ document.head.appendChild(tag)
+}
+function seek(k){
+ step=Math.max(0,Math.min(end,k));playing=false;last=0;update()
+}
+function play(){
+ if(failed)failed=false
+ if(step>=end&&!playing)step=0
+ playing=!playing;last=0;update()
+}
+function lerp(x,y,t){
+ let d=y-x
+ if(d>32767)d-=65535
+ if(d< -32767)d+=65535
+ let p=x+t*d
+ return p<0?p+65535:p>=65535?p-65535:p
+}
+function draw(now){
+ queued=false
+ if(failed)return
+ const dt=last?Math.min(120,now-last):0
+ last=now
+ if(spin)yaw+=dt*.00023
+ const i=Math.floor(step)
+ if(playing&&cache.has(i)&&cache.has(Math.min(end,i+1))){
+   if(step===end){
+    if($('loop').checked)step=0
+    else playing=false
+   }else step=Math.min(end,i+1,step+dt*Number($('speed').value)/1000)
+ }
+ const k=Math.floor(step),next=Math.min(end,k+1),smooth=$('smooth').checked
+ const t=smooth?step-k:0
+ for(let j=k;j<=k+3;j++)load(j)
+ $('play').textContent=playing?'Пауза':'Пуск'
+ $('timeline').value=step;$('step').textContent=k+' / '+end
+ if(!cache.has(k)||(t>0&&!cache.has(next))){
+  $('status').textContent='Загрузка шага '+k+'…';last=0;return
+ }
+ const left=cache.get(k),right=cache.get(next)||left
+ const w=canvas.width,h=canvas.height,zoom=+$('zoom').value,s=Math.min(w*.57,h*.51)*zoom
+ const cx=w/2+dx,cy=h*.50+dy
+ const c=Math.cos(yaw),d=Math.sin(yaw),a=Math.cos(pitch),b=Math.sin(pitch)
+ const project=([x,y,z])=>[cx+s*(c*x+d*z),cy-s*(a*y+b*(d*x-c*z))]
+ const axis=+$('slice').value,mid=+$('mid').value,thick=+$('width').value
+ const threshold=+$('dens').value===0?0:Math.pow(2,+$('dens').value-3)
+ ctx.clearRect(0,0,w,h)
+ if(gl){
+  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT)
+  const loc=n=>gl.getUniformLocation(program,n)
+  gl.uniform4f(loc('rot'),c,d,a,b);gl.uniform2f(loc('size'),w,h)
+  gl.uniform4f(loc('screen'),cx,cy,s,Math.min(6,Math.max(2.2,s/210)))
+  gl.uniform4f(loc('settings'),axis,threshold*16,mid/50,thick/100)
+  gl.uniform1f(loc('alpha'),t)
+  for(const [j,obj] of [left,right].entries()){
+   gl.bindBuffer(gl.ARRAY_BUFFER,obj);gl.enableVertexAttribArray(j)
+   gl.vertexAttribPointer(j,4,gl.UNSIGNED_SHORT,true,0,0)
+  }
+  gl.drawArrays(gl.POINTS,0,1000000)
+ }else{
+  buf.fill(0)
+  const scale=s/65535,offsetX=cx-s*(c+d)/2,offsetY=cy+s*(a+b*(d-c))/2
+  for(let j=0;j<Math.min(left.length,1000000);j+=4){
+   const n=left[j+3]+(right[j+3]-left[j+3])*t
+   if(n<threshold*16)continue
+   const x=lerp(left[j],right[j],t),y=lerp(left[j+1],right[j+1],t),z=lerp(left[j+2],right[j+2],t)
+   if(axis>=0&&Math.abs((axis===0?x:axis===1?y:z)*50/65535-mid)>thick/2)continue
+   const u=Math.floor(offsetX+scale*(c*x+d*z)),v=Math.floor(offsetY-scale*(a*y+b*(d*x-c*z)))
+   if(u<0||u>=w||v<0||v>=h)continue
+   const m=(v*w+u)*3,f=Math.min(1,Math.log2(1+n)/13)
+   buf[m]+=16+295*f*f*f;buf[m+1]+=52+65*f;buf[m+2]+=145-119*f*f
+  }
+  const out=img.data
+  for(let j=0,m=0;j<buf.length;j+=3,m+=4){
+   if(!buf[j]){out[m+3]=0;continue}
+   for(let r=0;r<3;r++)out[m+r]=245*buf[j+r]/(buf[j+r]+120)
+   out[m+3]=255
+  }
+  lc.putImageData(img,0,0);ctx.drawImage(layer,0,0);ctx.globalCompositeOperation='lighter'
+  ctx.filter='blur(1.5px)';ctx.drawImage(layer,0,0);ctx.filter='none';ctx.globalCompositeOperation='source-over'
+ }
+ function line(p,q,color,width=1){ctx.beginPath();ctx.moveTo(...project(p));ctx.lineTo(...project(q));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+ for(let k=0;k<3;k++)for(let m=-2;m<=2;m++)for(let n=-2;n<=2;n++){
+ const edge=Math.abs(m)===2&&Math.abs(n)===2
+ if(edge?!$('box').checked:!$('grid').checked)continue
+ const p=[0,0,0];p[k]=-.5;p[(k+1)%3]=m/4;p[(k+2)%3]=n/4;const q=p.slice();q[k]=.5
+ line(p,q,edge?'#87c6ee8c':'#91bbed32')
+ }
+ ctx.font='bold 14px monospace'
+ for(let k=0;k<3;k++){const p=[-.5,-.5,-.5],q=p.slice(),color=['#ffaf84','#86ebc1','#90afff'][k];q[k]+=.16
+ line(p,q,color,2);const [x,y]=project(q);ctx.fillStyle=color;ctx.fillText('XYZ'[k],x+4,y-4)}
+ $('status').textContent='Шаг '+k+'   ·   a = '+(.02*50**((k+t)/64)).toFixed(3)+'   ·   '+(t?'Промежуточный кадр':'Данные расчёта')
+ $('mode').textContent=embedded?'40 тыс. точек · Canvas':gl?'1 млн точек · WebGL':'250 тыс. точек · CPU'
+ $('count').textContent='16 млн частиц · 256³'
+ $('dval').textContent=threshold?threshold.toLocaleString('ru',{maximumFractionDigits:2})+' ×':'Все'
+ $('zval').textContent=zoom.toFixed(2)+' ×';$('cval').textContent=mid;$('wval').textContent=thick
+ $('cut').style.display=axis<0?'none':'block';$('cut').hidden=axis<0
+ for(const n of [0,64,80])$('s'+n).setAttribute('aria-pressed',k===n)
+ $('spin').setAttribute('aria-pressed',spin)
+ if(spin||playing)update()
+}
+function resize(){
+ const r=canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,1.4,Math.sqrt((embedded?480000:1500000)/(r.width*r.height)))
+ canvas.width=$('gpu').width=layer.width=Math.round(r.width*ratio);canvas.height=$('gpu').height=layer.height=Math.round(r.height*ratio)
+ if(!gl){img=lc.createImageData(canvas.width,canvas.height);buf=new Float32Array(canvas.width*canvas.height*3)}
+ update()
+}
+if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas)
+else window.addEventListener('resize',resize)
+for(const n of [0,64,80])$('s'+n).onclick=()=>seek(n)
+$('play').onclick=play
+$('prev').onclick=()=>seek(Math.ceil(step)-1)
+$('next').onclick=()=>seek(Math.floor(step)+1)
+$('timeline').oninput=e=>seek(+$('timeline').value)
+$('smooth').onchange=()=>{if(!$('smooth').checked)step=Math.floor(step);update()}
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='SELECT'){e.preventDefault();play()}})
+$('spin').onclick=()=>{spin=!spin;update()}
+function view(y,p){spin=false;yaw=y;pitch=p;dx=dy=0;update()}
+$('reset').onclick=()=>{for(const t of document.querySelectorAll('aside input:not(#smooth):not(#loop)')){if(t.type==='checkbox')t.checked=t.defaultChecked;else t.value=t.defaultValue}$('slice').value=-1;view(-.48,.32)}
+for(const btn of document.querySelectorAll('[data-view]'))btn.onclick=()=>view(...({xy:[0,0],xz:[0,-Math.PI/2],yz:[Math.PI/2,0]})[btn.dataset.view])
+document.addEventListener('input',update)
+const touches=new Map()
+function distance(){const [a,b]=[...touches.values()];return Math.hypot(a.x-b.x,a.y-b.y)}
+function zoom(f){$('zoom').value=+$('zoom').value*f;update()}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,e);spin=false;update()}
+canvas.onpointermove=e=>{
+ const old=touches.get(e.pointerId);if(!old)return
+ const two=touches.size===2,dist=two?distance():0
+ touches.set(e.pointerId,e)
+ if(two){if(dist>0)zoom(distance()/dist);return}
+ const x=e.x-old.x,y=e.y-old.y
+ if(e.shiftKey||e.buttons===2){dx+=x*canvas.width/canvas.clientWidth;dy+=y*canvas.height/canvas.clientHeight}
+ else{yaw+=x*.009;pitch+=y*.009}update()
+}
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>touches.delete(e.pointerId)
+canvas.oncontextmenu=e=>e.preventDefault()
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015))}
+canvas.onkeydown=e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();spin=false;yaw+=.12*((e.key==='ArrowRight')-(e.key==='ArrowLeft'));pitch+=.12*((e.key==='ArrowDown')-(e.key==='ArrowUp'));update()}
+resize()
+</script></html>

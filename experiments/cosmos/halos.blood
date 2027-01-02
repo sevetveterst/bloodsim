@@ -1,0 +1,124 @@
+namespace cosmos
+
+fn inside(d:Point,h:f64) -> bool {
+    std.f64.abs(d.x) < h && std.f64.abs(d.y) < h && std.f64.abs(d.z) < h
+}
+fn neighbor(id:u64,j:u64,n:u64) -> u64 {
+    index((id%n+n-1+j%3)%n,(id/n%n+n-1+j/3%3)%n,(id/n/n+n-1+j/9)%n,n)
+}
+fn select_cells(w:World,center:Point) -> Vec<u8> {
+    let mask = Vec.filled<u8>(w.x.len(),0)
+    for i in 0..w.x.len() {
+        if inside(image(sub(w.x[i],center)),3.125+1.5) {
+            for j in 0..27 { mask[neighbor(i,j,w.np)] = 1 }
+        }
+    }
+    mask
+}
+
+fn find_root(mut parent:Vec<u64>,start:u64) -> u64 {
+    let i = start
+    while parent[i] != i {
+        parent[i] = parent[parent[i]]
+        i = parent[i]
+    }
+    i
+}
+
+struct Halo {
+    center:Point
+    velocity:Point
+    quanta:u64
+    count:u64
+    coarse:u64
+}
+fn bin(x:f64,n:u64) -> u64 { std.num.min((x*n.to_f64()).to_u64(),n-1) }
+fn box_id(p:Point,n:u64) -> u64 {
+    index(bin(p.x/BOX,n),bin(p.y/BOX,n),bin(p.z/BOX,n),n)
+}
+
+// Friends-of-friends with minimum-index roots. Chained cells avoid
+// allocating per-cell vectors on the 256^3 fine search grid.
+fn groups(w:World,link:f64) -> Vec<u64> {
+    let n = std.num.min(256u64,(BOX/link).to_u64())
+    let size = w.x.len()
+    let heads = Vec.filled<u32>(n*n*n,size.to_u32())
+    let next = Vec.with_capacity<u32>(size)
+    let parent = Vec.with_capacity<u64>(size)
+    for i in 0..size {
+        let p = w.x[i]
+        let cell = box_id(p,n)
+        parent.push(i)
+        for k in 0..27 {
+            let other = neighbor(cell,k,n)
+            let j = heads[other].to_u64()
+            while j < size {
+                if norm(image(sub(p,w.x[j]))) < link*link {
+                    let a = find_root(mut parent,i)
+                    let b = find_root(mut parent,j)
+                    if a < b { parent[b] = a }
+                    else { parent[a] = b }
+                }
+                j = next[j].to_u64()
+            }
+        }
+        next.push(heads[cell])
+        heads[cell] = i.to_u32()
+    }
+    for i in 0..size { let _ = find_root(mut parent,i) }
+    parent
+}
+
+fn halos(w:World) -> Vec<Halo> {
+    let size = w.x.len()
+    let parent = groups(w,0.2*(BOX/(w.np*w.refine).to_f64()))
+    let first = Vec.filled<u64>(size,size)
+    let next = Vec.filled<u64>(size,size)
+    for k in 0..size {
+        let i = size-1-k
+        let r = parent[i]
+        next[i] = first[r]
+        first[r] = i
+    }
+    let result = Vec.new<Halo>()
+    for r in 0..size {
+        if first[r] == size { continue }
+        let base = w.x[r]
+        let s = Point {}
+        let v = Point {}
+        let m = 0.0
+        let q:u64 = 0
+        let count:u64 = 0
+        let coarse:u64 = 0
+        let j = first[r]
+        while j < size {
+            s = add(s,times(image(sub(w.x[j],base)),w.mass[j]))
+            v = add(v,times(w.p[j],w.mass[j]))
+            m += w.mass[j]
+            q += w.quanta[j]
+            count += 1
+            if w.refine > 1 && w.quanta[j] == 64 { coarse += 1 }
+            j = next[j]
+        }
+        if count < 20 { continue }
+        let center = periodic(add(base,times(s,1.0/m)))
+        let h = Halo {center,velocity:times(v,1.0/m),quanta:q,count,coarse}
+        let pos = result.len()
+        result.push(h)
+        while pos > 0 && result[pos-1].count < count {
+            result.swap(pos-1,pos)
+            pos -= 1
+        }
+    }
+    result
+}
+
+test "periodic friends link across the box boundary" {
+    let w = World {x:Vec.new<Point>(),p:Vec.new<Point>(),mass:Vec.new<f64>(),quanta:Vec.new<u64>(),cell:Vec.new<u64>(),np:8,refine:1}
+    w.x.push(Point {x:49.9})
+    w.x.push(Point {x:0.1})
+    w.x.push(Point {x:0.45})
+    w.x.push(Point {x:23.0})
+    let ids = groups(w,0.4)
+    assert ids[1] == 0 && ids[2] == 0 && ids[3] == 3
+}

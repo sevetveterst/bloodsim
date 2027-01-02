@@ -1,0 +1,101 @@
+namespace cosmos
+
+fn sinc(x:f64) -> f64 { if x == 0.0 { 1.0 } else { phase(x).i/x } }
+struct Mesh {
+    n:u64
+    green:Vec<f64>
+    table:Vec<f64>
+}
+fn mesh(n:u64) -> Mesh {
+    let h = BOX/n.to_f64()
+    let rs = 1.25*h
+    let a = Vec.with_capacity<f64>(n*n*n)
+    a.push(0.0)
+    for i in 1..n*n*n {
+        let k = modes(i,n)
+        let k2 = norm(k)
+        let v = sq(sinc(0.5*k.x*h)*sinc(0.5*k.y*h)*sinc(0.5*k.z*h))
+        a.push(-4.0*PI*exp(-k2*rs*rs)/(k2*v*v))
+    }
+    Mesh {n,green:a,table:kernel_table()}
+}
+
+@derive(Copy)
+struct Axis { ix:u64, weight:f64 }
+fn axis(x:f64,h:f64,n:u64) -> Axis {
+    let f = x/h-0.5
+    let b = std.f64.floor(f)
+    Axis {ix:(b+n.to_f64()).to_u64()%n,weight:1.0-(f-b)}
+}
+fn weight(a:Axis,bit:u64) -> f64 { if bit == 0 { a.weight } else { 1.0-a.weight } }
+fn corner(x:Axis,y:Axis,z:Axis,d:u64,n:u64) -> (u64,f64) {
+    let i = d%2
+    let j = d/2%2
+    let k = d/4
+    (index((x.ix+i)%n,(y.ix+j)%n,(z.ix+k)%n,n),weight(x,i)*weight(y,j)*weight(z,k))
+}
+
+fn acceleration(w:World,m:Mesh,a:f64) -> Vec<Point> needs {std.tasks.Tasks} {
+    let n = m.n
+    let h = BOX/n.to_f64()
+    let phi = Vec.filled<C>(n*n*n,C {})
+    for j in 0..w.x.len() {
+        let p = w.x[j]
+        let x = axis(p.x,h,n)
+        let y = axis(p.y,h,n)
+        let z = axis(p.z,h,n)
+        let v = w.mass[j]/(h*h*h)
+        for d in 0..8 {
+            let key = corner(x,y,z,d,n).0
+            phi[key].r += v*weight(x,d%2)*weight(y,d/2%2)*weight(z,d/4)
+        }
+    }
+    fft(mut phi,n,false)
+    for i in 0..phi.len() { phi[i] = scale(phi[i],m.green[i]) }
+    let g = vector_field(phi,n,1.0)
+    let acc = Vec.with_capacity<Point>(w.x.len())
+    for p in w.x {
+        let x = axis(p.x,h,n)
+        let y = axis(p.y,h,n)
+        let z = axis(p.z,h,n)
+        let v = Point {}
+        for d in 0..8 {
+            let pair = corner(x,y,z,d,n)
+            v = sub(v,times(g[pair.0],pair.1))
+        }
+        acc.push(v)
+    }
+    let eps = 0.05*BOX/(w.np*w.refine).to_f64()
+    let soft = if a <= 0.25 { eps } else { eps*0.25/a }
+    short_range(w,m.table,soft,mut acc)
+    acc
+}
+
+fn integrand(a:f64,drift:bool) -> f64 {
+    let q = if drift { a*a*a } else { a*a }
+    1.0/(q*hubble(a))
+}
+fn integral(a:f64,b:f64,drift:bool) -> f64 {
+    let h = (b-a)/64.0
+    let sum = integrand(a,drift)+integrand(b,drift)
+    for i in 1..64 {
+        let factor:f64 = if i%2 == 1 { 4.0 } else { 2.0 }
+        sum += factor*integrand(a+i.to_f64()*h,drift)
+    }
+    sum*h/3.0
+}
+fn advance(mut w:World,m:Mesh,mut acc:Vec<Point>,a:f64,b:f64) needs {std.tasks.Tasks} {
+    let half = 0.5*(a+b)
+    let k1 = integral(a,half,false)
+    let dr = integral(a,b,true)
+    let k2 = integral(half,b,false)
+    for i in 0..w.x.len() {
+        w.p[i] = add(w.p[i],times(acc[i],k1))
+        w.x[i] = periodic(add(w.x[i],times(w.p[i],dr)))
+    }
+    acc = acceleration(w,m,b)
+    for i in 0..w.x.len() { w.p[i] = add(w.p[i],times(acc[i],k2)) }
+}
+fn epoch(k:u64,steps:u64) -> f64 {
+    if k == steps { 1.0 } else { 0.02*exp(log(50.0)*k.to_f64()/steps.to_f64()) }
+}

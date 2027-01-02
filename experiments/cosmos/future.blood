@@ -1,0 +1,39 @@
+namespace cosmos
+
+fn save_state(w:World,path:str) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let b = std.bytes.Bytes.with_capacity(w.x.len()*48)
+    for p in w.x { append_point(mut b,p) }
+    for p in w.p { append_point(mut b,p) }
+    std.sys.Fs.write_atomic(path,b.view_of())?
+}
+
+// Preserve the original spacing in ln(a) across a=1.
+fn future_run(dir:str,record:bool) -> u8 needs {std.tasks.Tasks,std.sys.Clock,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let timer = std.time.Timer.start()
+    let w = sampled(16)
+    let m = mesh(256)
+    let center = Point {x:25.0,y:25.0,z:25.0}
+    let j = begin(w)
+    frame(w,center,25.0,0.02,"${dir}/M_000.bin")?
+    if record { snapshot(w,dir,0)? }
+    let g = acceleration(w,m,0.02)
+    for i in 0..80 {
+        let k = i+1
+        let a = epoch(k,64)
+        advance(mut w,m,mut g,epoch(i,64),a)
+        if !balance(mut j,w,64000000) { return 1 }
+        if record { snapshot(w,dir,k)? }
+        if k%8 == 0 || k > 64 {
+            frame(w,center,25.0,a,"${dir}/M_${number(k,3)}.bin")?
+            std.sys.Stdio.write_out("step=$k a=$a L1=true elapsed_ns=${timer.elapsed_ns()}\n")?
+        }
+        if k == 64 || k == 80 { save_state(w,"${dir}/state_$k")? }
+    }
+    0
+}
+
+test "extended epochs preserve the original endpoint and spacing" {
+    assert epoch(64,64) == 1.0
+    assert std.f64.abs(epoch(65,64)*epoch(63,64)-1.0) < 1e-12
+    assert epoch(80,64) > 2.65 && epoch(80,64) < 2.67
+}

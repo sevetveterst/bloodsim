@@ -1,0 +1,74 @@
+namespace cosmos
+
+fn index(x:u64,y:u64,z:u64,n:u64) -> u64 { (z*n+y)*n+x }
+fn freq(i:u64,n:u64) -> f64 {
+    if i <= n/2 { i.to_f64() } else { i.to_f64()-n.to_f64() }
+}
+
+// Parallel contiguous blocks for x and y. For z, process contiguous tiles
+// of independent lines so each butterfly uses adjacent cache lines.
+fn lines(mut a:[C], n:u64, stride:u64, width:u64, w:[C]) {
+    let j:u64 = 0
+    for i in 1..n {
+        let bit = n/2
+        while (j & bit) != 0 {
+            j = j ^ bit
+            bit /= 2
+        }
+        j = j ^ bit
+        if i < j {
+            for b in 0..width {
+                let t = a[i*stride+b]
+                a[i*stride+b] = a[j*stride+b]
+                a[j*stride+b] = t
+            }
+        }
+    }
+    let h:u64 = 1
+    while h < n {
+        let step = n/(2*h)
+        for group in 0..step {
+            for k in 0..h {
+                let base = (group*2*h+k)*stride
+                let omega = w[k*step]
+                for b in 0..width {
+                    let i = base+b
+                    let u = a[i]
+                    let t = mul(a[i+h*stride],omega)
+                    a[i+h*stride] = C {r:u.r-t.r,i:u.i-t.i}
+                    a[i] = C {r:u.r+t.r,i:u.i+t.i}
+                }
+            }
+        }
+        h *= 2
+    }
+}
+
+fn fft(mut a:Vec<C>, n:u64, inverse:bool) needs { std.tasks.Tasks } {
+    let w = Vec.new<C>()
+    for k in 0..n/2 {
+        let v = phase(-6.283185307179586*k.to_f64()/n.to_f64())
+        if inverse { v.i = -v.i }
+        w.push(v)
+    }
+    std.tasks.par_for_chunks_mut(mut a,n*n) { _idx, mut slab =>
+        for row in 0..n {
+            lines(mut slab[row*n..row*n+n],n,1,1,w)
+        }
+        lines(mut slab,n,n,n,w)
+    }
+    lines(mut a,n,n*n,n*n,w)
+}
+
+test "3D transform round trip" {
+    provide { std.tasks.PoolTasks } {
+        let a = Vec.filled<C>(512,C {})
+        a[19] = C {r:3.0}
+        fft(mut a,8,false)
+        fft(mut a,8,true)
+        for i in 0..512 {
+            let v = if i == 19 { 1536.0 } else { 0.0 }
+            assert sq(a[i].r-v)+sq(a[i].i) < 1e-20
+        }
+    }
+}

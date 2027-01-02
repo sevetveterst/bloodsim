@@ -1,0 +1,21 @@
+namespace cosmos
+
+// One stable particle per original cell. The occupancy uses the whole world.
+fn movie_id(cell:u64) -> u64 { cell*16+mix(cell ^ 20261001)%16 }
+fn movie_bin(x:f64) -> u32 { std.f64.round_ties_even(x*(65535.0/50.0)).to_u64().to_u32() }
+fn snapshot(w:World,dir:str,k:u64) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let n = Vec.filled<u64>(1000000,0)
+    for p in w.x { n[box_id(p,100)] += 1 }
+    let b = std.bytes.Bytes.with_capacity(8000000)
+    for i in 0..1000000 {
+        let p = w.x[movie_id(i)]
+        let count = std.num.min(n[box_id(p,100)],65535).to_u32()
+        b.push_u32_le(movie_bin(p.x) | (movie_bin(p.y) << 16))
+        b.push_u32_le(movie_bin(p.z) | (count << 16))
+    }
+    std.sys.Fs.write_atomic("${dir}/F_${number(k,3)}.bin",b.view_of())?
+}
+test "movie selects a particle in each parent and preserves cube endpoints" {
+    for i in 0..1000 { assert movie_id(i)/16 == i }
+    assert movie_bin(0.0) == 0 && movie_bin(50.0) == 65535
+}

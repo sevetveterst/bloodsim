@@ -1,0 +1,188 @@
+namespace cosmos
+
+// Fixed second-order basis: 27 coefficients per cell, 189 new modes per split.
+fn psi(l:u64,x:f64) -> f64 {
+    if l == 0 { return root(0.5) }
+    if l == 1 { return root(1.5)*x }
+    root(2.5)*0.5*(3.0*x*x-1.0)
+}
+
+fn basis() -> Vec<f64> {
+    let a = Vec.new<f64>()
+    for i in 0..18 {
+        let v = 0.0
+        for q in 0..3 {
+            let u = (q.to_f64()-1.0)*root(0.6)
+            let w:f64 = if q == 1 { 8.0/9.0 } else { 5.0/9.0 }
+            v += w*0.5*psi(i%3,0.5*(u-1.0)+(i/9).to_f64())*root(2.0)*psi(i/3%3,u)
+        }
+        a.push(v)
+    }
+    let columns = Vec.with_capacity<f64>(216*216)
+    for k in 0..27 {
+        for r in 0..216 {
+            let c = r/27
+            let b = r%27
+            columns.push(a[c%2*9+b%3*3+k%3]*a[c/2%2*9+b/3%3*3+k/3%3]*a[c/4*9+b/9*3+k/9])
+        }
+    }
+    for j in 0..216 {
+        if columns.len() == 216*216 { break }
+        let v = Vec.filled<f64>(216,0.0)
+        v[j] = 1.0
+        for _ in 0..2 {
+            for k in 0..columns.len()/216 {
+                let d = 0.0
+                for r in 0..216 { d += columns[k*216+r]*v[r] }
+                for r in 0..216 { v[r] -= d*columns[k*216+r] }
+            }
+        }
+        let nn = 0.0
+        for t in v { nn += t*t }
+        if nn >= 0.25 {
+            let inv = 1.0/root(nn)
+            for t in v { columns.push(t*inv) }
+        }
+    }
+    let rows = Vec.new<f64>()
+    for r in 0..216 {
+        for k in 0..216 { rows.push(columns[k*216+r]) }
+    }
+    rows
+}
+
+@overflow(wrap)
+fn mix(v:u64) -> u64 {
+    let x = v+0x9E3779B97F4A7C15
+    x = (x ^ (x >> 30))*0xBF58476D1CE4E5B9
+    x = (x ^ (x >> 27))*0x94D049BB133111EB
+    x ^ (x >> 31)
+}
+
+@overflow(wrap)
+fn noise_key(level:u64,x:u64,y:u64,z:u64,s:u64) -> u64 {
+    let seed:u64 = 20261001 ^ 0x50414E5048000002
+    let k = mix(seed ^ ((level << 56) | (s << 40)))
+    mix(mix(mix(k ^ x) ^ (y*0x632BE59BD9B4E019)) ^ (z*0x8CB92BA72F3D8DD7))
+}
+
+fn normal(level:u64,x:u64,y:u64,z:u64,s:u64) -> f64 {
+    let a = noise_key(level,x,y,z,2*s)
+    let b = noise_key(level,x,y,z,2*s+1)
+    let u = ((a >> 11).to_f64()+0.5)/9007199254740992.0
+    let v = (b >> 11).to_f64()/9007199254740992.0
+    root(-2.0*log(u))*phase(6.283185307179586*v).r
+}
+
+fn split_grid(parent:[f64],rows:[f64],n:u64,level:u64) -> Vec<f64> needs { std.tasks.Tasks } {
+    let m = n*2
+    let result = Vec.filled<f64>(m*m*m*27,0.0)
+    std.tasks.par_for_chunks_mut(mut result,2*m*m*27) { z, mut slab =>
+        let v = Vec.filled<f64>(216,0.0)
+        for y in 0..n {
+            for x in 0..n {
+                let j = index(x,y,z,n)*27
+                for i in 0..27 { v[i] = parent[j+i] }
+                for i in 0..189 { v[27+i] = normal(level,x,y,z,i) }
+                for c in 0..8 {
+                    let pos = index(2*x+c%2,2*y+c/2%2,c/4,m)*27
+                    for b in 0..27 {
+                        let offset = (c*27+b)*216
+                        let sum = 0.0
+                        for i in 0..216 { sum += rows[offset+i]*v[i] }
+                        slab[pos+b] = sum
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
+fn coeffs(n:u64) -> Vec<f64> needs { std.tasks.Tasks } {
+    let rows = basis()
+    let a = Vec.new<f64>()
+    for i in 0..27 { a.push(normal(0,0,0,0,i)) }
+    let width:u64 = 1
+    let level:u64 = 0
+    while width < n {
+        let next = split_grid(a,rows,width,level)
+        a = next
+        width *= 2
+        level += 1
+    }
+    a
+}
+
+fn bessel(l:u64,x:f64) -> f64 {
+    let q = x*x
+    if q < 0.0001 {
+        if l == 0 { return 1.0-q/6.0+q*q/120.0 }
+        if l == 1 { return x/3.0*(1.0-q/10.0+q*q/280.0) }
+        return q/15.0*(1.0-q/14.0+q*q/504.0)
+    }
+    let p = phase(x)
+    if l == 0 { return p.i/x }
+    if l == 1 { return p.i/q-p.r/x }
+    (3.0/q-1.0)*p.i/x-3.0*p.r/q
+}
+
+fn transfer(k:f64) -> f64 {
+    let gamma = 0.315*0.674*exp(-0.0493*(1.0+root(2.0*0.674)/0.315))
+    let q = k/(0.674*gamma)
+    let poly = 1.0+3.89*q+sq(16.1*q)+exp(3.0*log(5.46*q))+exp(4.0*log(6.71*q))
+    log(1.0+2.34*q)/(2.34*q)/root(root(poly))
+}
+
+fn amplitude() -> f64 {
+    let sum = 0.0
+    let prev = 0.0
+    let last = 0.0
+    for i in 0..4000 {
+        let e = if i == 3999 { 3.0 } else { -4.0+i.to_f64()*(7.0/3999.0) }
+        let k = exp(e*2.30258509299404568402)
+        let x = k*(8.0/0.674)
+        let p = phase(x)
+        let w = 3.0*(p.i-x*p.r)/(x*x*x)
+        let t = transfer(k)
+        let f = exp(2.965*log(k))*t*t*w*w
+        if i > 0 { sum += 0.5*(f+prev)*(k-last) }
+        prev = f
+        last = k
+    }
+    0.811/root(sum/(2.0*PI*PI))
+}
+
+fn linear_field(n:u64) -> Vec<C> needs { std.tasks.Tasks } {
+    let coeff = coeffs(n)
+    let tab = Vec.new<C>()
+    for l in 0..3 {
+        for j in 0..n {
+            let x = 0.5*(KF*freq(j,n))*(BOX/n.to_f64())
+            let il = if l == 0 { C {r:1.0} } else if l == 1 { C {i:-1.0} } else { C {r:-1.0} }
+            tab.push(scale(mul(il,phase(-x)),root(2.0*l.to_f64()+1.0)*bessel(l,x)))
+        }
+    }
+    let size = n*n*n
+    let w = Vec.filled<C>(size,C {})
+    let a = Vec.filled<C>(size,C {})
+    for q in 0..27 {
+        for i in 0..size { a[i] = C {r:coeff[27*i+q]} }
+        fft(mut a,n,false)
+        for i in 0..size {
+            let h = mul(tab[q%3*n+i%n],tab[q/3%3*n+i/n%n])
+            let f = mul(a[i],mul(h,tab[q/9*n+i/n/n]))
+            w[i] = C {r:w[i].r+f.r,i:w[i].i+f.i}
+        }
+    }
+    let amp = amplitude()
+    for i in 0..size {
+        let k = KF*root(sq(freq(i%n,n))+sq(freq(i/n%n,n))+sq(freq(i/n/n,n)))
+        let t = if k > 0.0 { transfer(k) } else { 0.0 }
+        let power = if k > 0.0 { amp*amp*exp(0.965*log(k))*t*t } else { 0.0 }
+        w[i] = scale(w[i],root(power*size.to_f64()/125000.0))
+    }
+    fft(mut w,n,true)
+    for i in 0..size { w[i] = C {r:w[i].r/size.to_f64()} }
+    w
+}
